@@ -1,7 +1,6 @@
 "use client";
-import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Card, Row, Col, Typography, Button, Empty, Avatar, Tag } from 'antd';
-import { useRouter } from 'next/navigation';
+import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { Card, Row, Col, Typography, Button, Empty, Tag } from 'antd';
 import { 
     TrophyOutlined,
     SettingOutlined, 
@@ -21,7 +20,9 @@ import axios from 'axios';
 import dayjs from 'dayjs';
 import SiteHeader from './components/SiteHeader';
 import { TeamLogo } from './components/TeamBrand';
-import { memberRoles, memberRoleKey, positionLabel } from '@/lib/besti-members';
+import { memberRoles, memberRoleKey } from '@/lib/besti-members';
+import { buildMemberCards, type MemberAppointment } from '@/lib/member-cards';
+import MemberCard from './components/MemberCard';
 import Link from 'next/link';
 
 const { Title } = Typography;
@@ -78,21 +79,6 @@ export interface TrainingItem {
     maxCount?: number;
 }
 
-export interface CadreMember {
-    memberId: number;
-    userId?: number;
-    realName: string;
-    department: string;
-    position: string;
-    displayPosition?: string;
-    positionStatus?: string;
-    startDate?: string;
-    endDate?: string;
-    sortOrder?: number;
-    avatarUrl?: string;
-    introduction?: string;
-}
-
 interface ShowcaseProps {
     initialBgs: CarouselItem[];
     initialHonors: HonorItem[];
@@ -101,12 +87,12 @@ interface ShowcaseProps {
     initialPublicity: NoticeItem[];
     initialTrainings: TrainingItem[];
     initialEvents: EventItem[];
-    initialCadres: CadreMember[];
+    initialCadres: MemberAppointment[];
 }
 
 const defaultDeptOrder = memberRoles.map(role => role.value);
 
-const sortCadres = (members: CadreMember[]) => {
+const sortCadres = (members: MemberAppointment[]) => {
     return [...members].sort((a, b) => {
         const indexA = defaultDeptOrder.indexOf(memberRoleKey(a.department, a.position));
         const indexB = defaultDeptOrder.indexOf(memberRoleKey(b.department, b.position));
@@ -177,8 +163,6 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     initialCadres
 }) => {
 
-    const router = useRouter();
-    const navigate = router.push;
     const sectionRefs = useRef<Array<HTMLElement | null>>([]);
     
     // States
@@ -201,8 +185,9 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     const [localEvents, setLocalEvents] = useState<EventItem[]>(initialEvents || []);
     const initialSortedCadres = sortCadres(initialCadres || []);
     const initialDepartments = sortDepartments(Array.from(new Set(initialSortedCadres.map((m) => memberRoleKey(m.department, m.position)))));
-    const [cadreList, setCadreList] = useState<CadreMember[]>(initialSortedCadres);
+    const [cadreList, setCadreList] = useState<MemberAppointment[]>(initialSortedCadres);
     const [selectedDept, setSelectedDept] = useState<string>(initialDepartments[0] || '');
+    const visibleCadres = useMemo(() => buildMemberCards(cadreList, selectedDept), [cadreList, selectedDept]);
     const backgroundImageCount = carouselList.length > 0 ? carouselList.length : defaultBgs.length;
     const backgroundSlideCount = backgroundImageCount + 1;
 
@@ -298,7 +283,7 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                 const latestTerm = termsRes.data.data.sort((a: string, b: string) => b.localeCompare(a))[0];
                 return axios.get(`/api/association-member/list?term=${encodeURIComponent(latestTerm)}`).then(res => {
                     if (res.data.code === 200 && res.data.data) {
-                        const members = sortCadres(res.data.data as CadreMember[]);
+                        const members = sortCadres(res.data.data as MemberAppointment[]);
                         setCadreList(members);
 
                         if (members.length > 0) {
@@ -398,10 +383,6 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
             behavior: 'smooth',
             block: 'start'
         });
-    };
-
-    const formatCadrePosition = (member: CadreMember) => {
-        return member.displayPosition || positionLabel(member.department, member.position, member.positionStatus);
     };
 
     // Header styling variables: premium light glassmorphism
@@ -1303,60 +1284,11 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
 
                                 {/* Active Department Members Grid */}
                                 <Row gutter={[20, 20]} className="reveal-item reveal-delay-2 showcase-cadres-scroll" justify="center" style={{ maxHeight: '55vh', overflowY: 'auto', padding: '10px 4px' }}>
-                                    {cadreList
-                                        .filter(member => memberRoleKey(member.department, member.position) === selectedDept)
-                                        .map((member) => {
-                                            const tagColor = member.positionStatus === 'former' ? 'default' : 'blue';
-
-                                            return (
-                                                <Col xs={24} sm={12} md={6} key={member.memberId}>
-                                                    <Card
-                                                        hoverable
-                                                        bodyStyle={{ padding: '24px 20px', textAlign: 'center' }}
-                                                        style={{ borderRadius: 12, border: 'none', background: 'rgba(255,255,255,0.7)', backdropFilter: 'blur(8px)', boxShadow: '0 4px 24px rgba(0,0,0,0.02)' }}
-                                                    >
-                                                        <Avatar 
-                                                            size={80} 
-                                                            src={member.avatarUrl || '/avatar-default.svg'} 
-                                                            style={{ border: '3px solid #fff', boxShadow: '0 4px 10px rgba(0,0,0,0.06)', marginBottom: 16 }}
-                                                        />
-                                                        <div style={{ fontSize: 18, fontWeight: 700, color: '#262626', marginBottom: 6 }}>
-                                                            {member.userId ? (
-                                                                <a 
-                                                                    href={`/profile/${member.userId}`} 
-                                                                    style={{ color: '#262626', textDecoration: 'none' }}
-                                                                    onClick={(e) => { e.stopPropagation(); navigate(`/profile/${member.userId}`); }}
-                                                                >
-                                                                    {member.realName}
-                                                                </a>
-                                                            ) : (
-                                                                member.realName
-                                                            )}
-                                                        </div>
-                                                        <div style={{ marginBottom: 12 }}>
-                                                            <Tag color={tagColor} style={{ padding: '2px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600 }}>
-                                                                {formatCadrePosition(member)}
-                                                            </Tag>
-                                                        </div>
-                                                        <p style={{ 
-                                                            color: '#8c8c8c', 
-                                                            fontSize: 13, 
-                                                            fontStyle: member.introduction ? 'italic' : 'normal',
-                                                            margin: 0,
-                                                            height: 38,
-                                                            overflow: 'hidden',
-                                                            display: '-webkit-box',
-                                                            WebkitLineClamp: 2,
-                                                            WebkitBoxOrient: 'vertical',
-                                                            lineHeight: 1.4
-                                                        }}>
-                                                            {member.introduction || '“这个成员很懒，什么都没留下”'}
-                                                        </p>
-                                                    </Card>
-                                                </Col>
-                                            );
-                                        })
-                                    }
+                                    {visibleCadres.map(member => (
+                                        <Col xs={24} sm={12} md={6} key={member.key}>
+                                            <MemberCard member={member} />
+                                        </Col>
+                                    ))}
                                 </Row>
                             </>
                         )}

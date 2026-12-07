@@ -1,5 +1,6 @@
 import ShowcaseClient from './ShowcaseClient';
-import type { CadreMember, CarouselItem, EventItem, HonorItem, NoticeItem, TrainingItem } from './ShowcaseClient';
+import type { CarouselItem, EventItem, HonorItem, NoticeItem, TrainingItem } from './ShowcaseClient';
+import type { MemberAppointment } from '@/lib/member-cards';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,14 +36,14 @@ export default async function Page() {
     const eventRes = await fetchApi('/event/list');
     
     // 干事数据需要两步
-    let cadres: CadreMember[] = [];
+    let cadres: MemberAppointment[] = [];
     const termRes = await fetchApi('/association-member/terms');
     const terms = Array.isArray(termRes?.data) ? termRes.data.filter((item): item is string => typeof item === 'string') : [];
     if (termRes?.code === 200 && terms.length > 0) {
         const latestTerm = terms.sort((a: string, b: string) => b.localeCompare(a))[0];
         const memberRes = await fetchApi(`/association-member/list?term=${encodeURIComponent(latestTerm)}`);
         if (memberRes?.code === 200 && Array.isArray(memberRes.data)) {
-            cadres = memberRes.data.filter(isApiRecord) as unknown as CadreMember[];
+            cadres = memberRes.data.filter(isApiRecord) as unknown as MemberAppointment[];
         }
     }
 

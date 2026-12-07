@@ -3,12 +3,10 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import {
-  Avatar,
   Card,
   Empty,
   Select,
   Skeleton,
-  Tabs,
   Tag,
   Typography,
   Row,
@@ -16,19 +14,14 @@ import {
   Divider,
   Button
 } from 'antd';
-import {
-  BookOutlined,
-  CalendarOutlined,
-  InfoCircleOutlined,
-  TeamOutlined,
-  UserOutlined
-} from '@ant-design/icons';
+import { CalendarOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import dayjs from 'dayjs';
-import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import SiteHeader from '../components/SiteHeader';
-import { memberRoles, memberRoleKey, positionLabel, positionStatusLabels, currentAcademicTerm } from '@/lib/besti-members';
+import MemberCard from '../components/MemberCard';
+import { buildMemberCards, type MemberAppointment } from '@/lib/member-cards';
+import { memberRoles, positionStatusLabels, currentAcademicTerm } from '@/lib/besti-members';
 import MarkdownContent from '../components/content/MarkdownContent';
 
 const { Title, Paragraph, Text } = Typography;
@@ -44,20 +37,6 @@ interface IntroResponse {
   updateTime?: string;
 }
 
-interface MemberItem {
-  memberId: number | string;
-  department?: string;
-  position?: string;
-  displayPosition?: string;
-  positionStatus?: string;
-  startDate?: string;
-  endDate?: string;
-  realName?: string;
-  avatarUrl?: string;
-  introduction?: string;
-  userId?: number | string;
-}
-
 const titleMap: Record<IntroCategory, string> = {
   association: 'ACM 校队简介',
   rules: '校队赛事与登记规则',
@@ -70,33 +49,17 @@ const subtitleMap: Record<IntroCategory, string> = {
   association_member: '认识正在共同维护校队运转的同学们'
 };
 
-
-const tabItems = [
-  { key: 'association', label: '校队简介', icon: <InfoCircleOutlined /> },
-  { key: 'rules', label: '竞赛规则', icon: <BookOutlined /> },
-  { key: 'association_member', label: '校队成员', icon: <TeamOutlined /> }
-];
-
-const routeMap: Record<IntroCategory, string> = {
-  association: '/intro',
-  rules: '/contest/rule',
-  association_member: '/member'
-};
-
 const IntroPageClient = ({ category }: IntroPageClientProps) => {
-  const router = useRouter();
   const [content, setContent] = useState('');
   const [updateTime, setUpdateTime] = useState('');
   const [terms, setTerms] = useState<string[]>([]);
   const [selectedTerm, setSelectedTerm] = useState('');
   const [selectedDept, setSelectedDept] = useState('all');
   const [tenureFilter, setTenureFilter] = useState('all');
-  const [members, setMembers] = useState<MemberItem[]>([]);
+  const [members, setMembers] = useState<MemberAppointment[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const visibleMembers = useMemo(() => members
-    .filter(member => selectedDept === 'all' || memberRoleKey(member.department, member.position) === selectedDept)
-    .filter(member => tenureFilter === 'all' || member.positionStatus === tenureFilter),
+  const visibleMembers = useMemo(() => buildMemberCards(members, selectedDept, tenureFilter),
     [members, selectedDept, tenureFilter]);
 
   useEffect(() => {
@@ -115,7 +78,7 @@ const IntroPageClient = ({ category }: IntroPageClientProps) => {
           setSelectedTerm(defaultTerm);
 
           if (defaultTerm) {
-            const memberRes = await axios.get<{ code: number; data: MemberItem[] }>('/api/association-member/list', {
+            const memberRes = await axios.get<{ code: number; data: MemberAppointment[] }>('/api/association-member/list', {
               params: { term: defaultTerm }
             });
             setMembers(memberRes.data.data || []);
@@ -139,7 +102,7 @@ const IntroPageClient = ({ category }: IntroPageClientProps) => {
     setSelectedTerm(term);
     setLoading(true);
     try {
-      const res = await axios.get<{ code: number; data: MemberItem[] }>('/api/association-member/list', {
+      const res = await axios.get<{ code: number; data: MemberAppointment[] }>('/api/association-member/list', {
         params: { term }
       });
       setMembers(res.data.data || []);
@@ -208,19 +171,8 @@ const IntroPageClient = ({ category }: IntroPageClientProps) => {
                   {visibleMembers.length === 0 ? <Empty description="该筛选下暂无成员数据" /> : (
                     <Row gutter={[20, 20]} justify="center">
                       {visibleMembers.map(member => (
-                        <Col xs={24} sm={12} md={8} key={member.memberId}>
-                          <Card hoverable={!!member.userId} styles={{ body: { padding: '24px 20px', textAlign: 'center' } }}
-                            style={{ borderRadius: 12, border: 'none', background: 'rgba(255,255,255,0.7)' }}
-                            onClick={() => { if (member.userId) router.push(`/profile/${member.userId}`); }}>
-                            <Avatar size={80} src={member.avatarUrl || '/avatar-default.svg'} style={{ marginBottom: 16 }} />
-                            <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 10 }}>{member.realName || '未命名成员'}</div>
-                            <Tag color={member.positionStatus === 'former' ? 'default' : 'blue'} style={{ whiteSpace: 'normal' }}>
-                              {member.displayPosition || positionLabel(member.department, member.position, member.positionStatus)}
-                            </Tag>
-                            <div style={{ marginTop: 10 }}><Text type="secondary">{positionStatusLabels[member.positionStatus || 'unknown']}</Text></div>
-                            <div style={{ fontSize: 12, margin: '6px 0 12px', color: '#888' }}>{member.startDate} — {member.endDate}</div>
-                            <Paragraph ellipsis={{ rows: 2 }}>{member.introduction || '暂无个人简介'}</Paragraph>
-                          </Card>
+                        <Col xs={24} sm={12} md={8} key={member.key}>
+                          <MemberCard member={member} />
                         </Col>
                       ))}
                     </Row>

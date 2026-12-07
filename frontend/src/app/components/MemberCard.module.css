@@ -1,0 +1,29 @@
+.card {
+  position: relative;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 22px 18px;
+  text-align: center;
+  color: #263d4f;
+  background: rgba(255, 255, 255, .84);
+  border: 1px solid rgba(120, 160, 192, .16);
+  border-radius: 12px;
+}
+
+.name {
+  margin: 10px 0 14px;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.profile { color: inherit; }
+.profile::after { position: absolute; inset: 0; border-radius: 12px; content: ''; }
+.profile:hover { color: #1769bc; }
+.profile:focus-visible::after { outline: 2px solid #1677ff; }
+
+.appointments { padding: 0; margin: 0; list-style: none; }
+.appointments li + li { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e8eef3; }
+.role { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 5px; color: #586975; font-size: 12px; }
+.role :global(.ant-tag) { margin: 0; white-space: normal; }
+.dates { margin-top: 3px; color: #586975; font-size: 12px; font-variant-numeric: tabular-nums; }
+.intro { margin: 12px 0 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
