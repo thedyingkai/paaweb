@@ -1,0 +1,78 @@
+package com.cwnupaa.backend.controller;
+
+import com.cwnupaa.backend.common.Result;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/leaderboard/archive")
+public class ArchivedResultController {
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+
+    public ArchivedResultController(JdbcTemplate db, ObjectMapper json) {
+        this.db = db;
+        this.json = json;
+    }
+
+    private JsonNode read(String value) {
+        try { return json.readTree(value); }
+        catch (JsonProcessingException error) { throw new IllegalStateException("成绩档案格式错误", error); }
+    }
+
+    @GetMapping
+    public Result<List<JsonNode>> list() {
+        return Result.success(db.queryForList("""
+                SELECT summary::text FROM besti_result_board
+                ORDER BY summary->>'date' DESC, slug
+                """, String.class).stream().map(this::read).toList());
+    }
+
+    @GetMapping("/{slug}")
+    public Result<JsonNode> board(@PathVariable String slug) {
+        var result = db.queryForList("""
+                SELECT jsonb_build_object('board', b.summary, 'rows', COALESCE((
+                    SELECT jsonb_agg(e.detail ORDER BY e.sort_order, e.entry_key)
+                    FROM besti_result_entry e WHERE e.board_slug=b.slug), '[]'::jsonb))::text
+                FROM besti_result_board b WHERE b.slug=?
+                """, String.class, slug);
+        if (result.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到该场成绩");
+        return Result.success(read(result.get(0)));
+    }
+
+    @GetMapping("/member/{userId}")
+    public Result<List<JsonNode>> personal(@PathVariable long userId) {
+        // Match a unique verified name within the school. Use the roster number
+        // when the account list or the contest has more than one person by that name.
+        var rows = db.queryForList("""
+                WITH accounts AS (
+                  SELECT u.user_id, btrim(u.number_id) AS number, btrim(u.real_name) AS name,
+                         v.university_name AS school,
+                         count(*) OVER (PARTITION BY v.university_name, btrim(u.real_name)) AS namesakes
+                  FROM users u JOIN major m ON m.major_id=u.major_id
+                  JOIN school s ON s.school_id=m.school_id JOIN university v ON v.university_id=s.university_id
+                  WHERE u.account_status='normal' AND nullif(btrim(u.real_name),'') IS NOT NULL
+                )
+                SELECT jsonb_build_object('board', b.summary, 'result', e.detail)::text
+                FROM accounts u JOIN besti_result_participant p ON p.school=u.school AND p.real_name=u.name
+                JOIN besti_result_entry e USING (board_slug, entry_key)
+                JOIN besti_result_board b ON b.slug=e.board_slug
+                WHERE u.user_id=? AND (
+                  (p.student_number IS NOT NULL AND p.student_number=u.number)
+                  OR (u.namesakes=1 AND NOT EXISTS (
+                    SELECT 1 FROM besti_result_participant other WHERE other.board_slug=p.board_slug
+                    AND other.school=p.school AND other.real_name=p.real_name
+                    AND (other.entry_key, other.member_index)<>(p.entry_key, p.member_index)
+                  )))
+                ORDER BY b.summary->>'date' DESC, b.slug, e.sort_order
+                """, String.class, userId);
+        return Result.success(rows.stream().map(this::read).toList());
+    }
+}

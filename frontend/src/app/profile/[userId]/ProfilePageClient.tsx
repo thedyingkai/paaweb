@@ -35,6 +35,7 @@ import EditProfileModal from './EditProfileModal';
 import ProfileDataAnalysis from './ProfileDataAnalysis';
 import TeamManager from './TeamManager';
 import MemberRecordSummary from '../../components/MemberRecordSummary';
+import { PersonalResults } from '../../contest/results/ArchivedResults';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -284,6 +285,11 @@ const ProfilePageClient = ({ userId }: ProfilePageClientProps) => {
                       key: 'honors',
                       label: <span><TrophyOutlined /> 荣誉墙</span>,
                       children: <MemberRecordSummary userId={userId} isOwnProfile={isOwnProfile} />
+                    },
+                    {
+                      key: 'results',
+                      label: '比赛成绩',
+                      children: <PersonalResults userId={userId} />
                     },
                     {
                       key: 'experience',

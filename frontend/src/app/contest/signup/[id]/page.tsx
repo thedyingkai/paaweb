@@ -39,6 +39,7 @@ import { readStoredUser } from '@/utils/auth';
 import { contestTypeText } from '@/utils/contestDisplay';
 import ActivityLayout from '../../ContestNav';
 import MarkdownContent from '../../../components/content/MarkdownContent';
+import { ArchivedResultLinks } from '../../results/ArchivedResults';
 import SignupIdPhoto from './SignupIdPhoto';
 
 const { Title } = Typography;
@@ -277,6 +278,7 @@ export default function SignupDetailPage() {
               
               <div className="center-readable">
                 <Title level={4} style={{ marginTop: 24, marginBottom: 16 }}>赛事详情</Title>
+                <ArchivedResultLinks eventId={Number(data.eventId)} />
                 <MarkdownContent content={data.description} />
               </div>
               

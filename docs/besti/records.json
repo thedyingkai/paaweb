@@ -1,5 +1,107 @@
 [
   {
+    "uid": "ecb0f7eb4c8c67856799",
+    "academicYear": "2026",
+    "date": "2026-12-06",
+    "event": "「华为杯」第 51 届 ICPC 国际大学生程序设计竞赛区域赛上海站 - 正式赛",
+    "family": "ICPC",
+    "tier": "regional",
+    "team": "讴歌青春",
+    "members": [
+      "叶凯鹏",
+      "汪子涵",
+      "高熠斌"
+    ],
+    "award": "",
+    "official": true,
+    "rank": 321,
+    "officialRank": 293,
+    "solved": 2,
+    "penalty": 89,
+    "sources": [
+      {
+        "name": "XCPCRating",
+        "url": "https://heimaom.cn/#/contest/icpc__icpc2026__icpc2026shanghai"
+      },
+      {
+        "name": "XCPCIO",
+        "url": "https://board.xcpcio.com/icpc/51st/shanghai"
+      }
+    ],
+    "sourceRefs": {
+      "rating": "icpc__icpc2026__icpc2026shanghai",
+      "xcpcio": "icpc/51st/shanghai"
+    },
+    "notes": "XCPCRating 对相同过题数、罚时并列排名；本队与另外两队并列正式第 293、总第 321。XCPCIO 重放按末题时间排在正式第 294、总第 322。",
+    "title": "「华为杯」第 51 届 ICPC 国际大学生程序设计竞赛区域赛上海站 - 正式赛 · 优胜奖",
+    "imageUrl": "",
+    "totalTeams": 390,
+    "totalOfficialTeams": 361,
+    "teamCountSource": "XCPCRating 完整比赛榜单",
+    "location": "上海",
+    "contestAward": "优胜奖",
+    "equivalentContestAward": "",
+    "awardLevel": "国家级",
+    "awardGrade": "优秀奖",
+    "awardBasis": "XCPCIO 公布奖牌名额 36 金、72 银、108 铜，本队正式排名在铜牌线之后。",
+    "sortOrder": 127
+  },
+  {
+    "uid": "7c65682f23a32c007968",
+    "academicYear": "2026",
+    "date": "2026-11-15",
+    "event": "第十二届中国大学生程序设计竞赛荆州站",
+    "family": "CCPC",
+    "tier": "regional",
+    "team": "讴歌青春",
+    "members": [
+      "叶凯鹏",
+      "汪子涵",
+      "高熠斌"
+    ],
+    "award": "",
+    "official": false,
+    "rank": 320,
+    "officialRank": null,
+    "solved": 1,
+    "penalty": 29,
+    "sources": [
+      {
+        "name": "XCPCRating",
+        "url": "https://heimaom.cn/#/contest/ccpc__ccpc2026__ccpc2026jingzhou"
+      },
+      {
+        "name": "XCPCIO",
+        "url": "https://board.xcpcio.com/ccpc/12th/jingzhou"
+      },
+      {
+        "name": "CPCFinder",
+        "url": "https://cpcfinder.com/contest/89"
+      }
+    ],
+    "sourceRefs": {
+      "rating": "ccpc__ccpc2026__ccpc2026jingzhou",
+      "xcpcio": "ccpc/12th/jingzhou",
+      "cpcfinder": 39005
+    },
+    "notes": "打星队按正式队伍成绩比较，相当于第 301 名。",
+    "title": "第十二届中国大学生程序设计竞赛荆州站",
+    "imageUrl": "",
+    "totalTeams": 323,
+    "totalOfficialTeams": 300,
+    "teamCountSource": "CPCFinder 比赛榜单",
+    "location": "荆州",
+    "contestAward": "",
+    "equivalentContestAward": "优胜奖",
+    "equivalentAward": "",
+    "equivalentAwardChecked": true,
+    "equivalentRank": 301,
+    "equivalentAwardLevel": "国家级",
+    "equivalentAwardGrade": "优秀奖",
+    "equivalentAwardBasis": "XCPCIO 明示 30 金、60 银、90 铜。打星队对比正式队伍为第 301 名。",
+    "sortOrder": 128
+  },
+  {
     "uid": "c67ea87ca3a9436c81d9",
     "academicYear": "2026",
     "date": "2026-11-08",

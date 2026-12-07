@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import type { ExternalBoardSummary } from '@/types/leaderboard';
 import ActivityLayout from '../ContestNav';
+import { ArchivedResultLinks } from '../results/ArchivedResults';
 
 const { Title, Text } = Typography;
 
@@ -41,9 +42,10 @@ export default function BoardListPage() {
     <ActivityLayout>
       <section className="activity-content">
         <div className="activity-toolbar">
-          <Title level={3}>外榜</Title>
+          <Title level={3}>比赛榜单</Title>
           <Input className="bits-input" prefix={<SearchOutlined />} allowClear placeholder="搜索榜单" value={keyword} onChange={event => setKeyword(event.target.value)} />
         </div>
+        <ArchivedResultLinks query={keyword} />
         {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
         <Skeleton loading={loading} active paragraph={{ rows: 8 }}>
           {filtered.length ? (
@@ -78,7 +80,7 @@ export default function BoardListPage() {
                 </div>
               </List.Item>
             )} />
-          ) : <Empty description="暂无开放榜单" />}
+          ) : list.length > 0 && <Empty description="没有符合条件的实时榜单" />}
         </Skeleton>
       </section>
     </ActivityLayout>

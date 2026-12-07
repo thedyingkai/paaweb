@@ -8,6 +8,7 @@ import axios from 'axios';
 import { eventSignupPeriod, eventSignupCount } from '@/utils/eventSignup';
 import { RecruitmentWindow, windowState, windowLabels, timeText, dayjs } from '../join-team/recruitment';
 import ActivityLayout from '../contest/ContestNav';
+import { ArchivedResultLinks } from '../contest/results/ArchivedResults';
 import styles from './page.module.css';
 
 interface EventItem {
@@ -83,6 +84,7 @@ export default function CompetitionListClient() {
         </div>
         <Button type="primary" href="/join-team">{windowState(window, now) === 'open' ? '查看条件并申请' : '查看申请条件'}</Button>
       </aside>)}
+      <ArchivedResultLinks query={query} />
       <div className={styles.toolbar}>
         <h2>比赛列表</h2>
         <Input aria-label="搜索比赛" prefix={<SearchOutlined />} allowClear placeholder="搜索比赛名称" value={query} onChange={event => setQuery(event.target.value)} />

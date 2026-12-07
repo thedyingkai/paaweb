@@ -1,17 +1,17 @@
 {
   "school": "北京电子科技学院",
-  "updatedAt": "2026-11-11",
+  "updatedAt": "2026-12-07",
   "coverage": "已收录 2009—2026 年公开 ICPC / CCPC 成绩；未公开或未被来源收录的奖项可由成员补充核验。",
-  "recordCount": 127,
-  "eventCount": 60,
+  "recordCount": 129,
+  "eventCount": 62,
   "medals": {
     "银牌": 5,
     "铜牌": 3
   },
   "sourceCounts": {
-    "XCPCIO": 107,
-    "CPCFinder": 17,
-    "XCPCRating": 126
+    "XCPCIO": 109,
+    "CPCFinder": 18,
+    "XCPCRating": 128
   },
   "ratingSnapshot": "2026-11-08T18:05:59.759128+00:00",
   "xcpcioCommit": "c7f374b729bb160c73fba1172e8c09306fc5dab0",
@@ -92,24 +92,33 @@
     "银牌": 1,
     "金牌": 1
   },
-  "teamCountsAvailable": 127,
-  "unofficialRecords": 7,
+  "teamCountsAvailable": 129,
+  "unofficialRecords": 8,
   "equivalentAwardUnconfirmed": [],
   "recognitionSource": "维护者于 2026-11-11 提供的学校认定口径",
   "recognizedAwards": {
+    "国家级优秀奖": 20,
     "国家级二等奖": 1,
     "国家级三等奖": 2,
     "省部级二等奖": 4,
     "省部级三等奖": 1,
-    "省部级优秀奖": 12,
-    "国家级优秀奖": 19
+    "省部级优秀奖": 12
   },
   "recognizedEquivalents": {
+    "国家级优秀奖": 5,
     "国家级三等奖": 1,
     "省部级二等奖": 1,
-    "国家级优秀奖": 4,
     "省部级一等奖": 1
   },
-  "recognizedAwardCount": 39,
-  "recognizedEquivalentCount": 7
+  "recognizedAwardCount": 40,
+  "recognizedEquivalentCount": 8,
+  "latestStationUpdate": {
+    "date": "2026-12-07",
+    "events": [
+      "icpc/51st/shanghai",
+      "ccpc/12th/jingzhou"
+    ],
+    "ratingGeneratedAt": "2026-12-07T08:48:24.837136+00:00",
+    "note": "上海采用 XCPCRating 并列名次，CPCFinder 上海站尚未发布成绩。荆州按 CPCFinder 对应榜单统计，打星等效名次按 XCPCIO 正式队伍成绩核对。"
+  }
 }

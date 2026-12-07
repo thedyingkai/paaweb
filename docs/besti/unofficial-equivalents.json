@@ -210,5 +210,37 @@
         "max": 210
       }
     ]
+  },
+  {
+    "uid": "7c65682f23a32c007968",
+    "event": "ccpc/12th/jingzhou",
+    "team": "讴歌青春",
+    "allRank": 320,
+    "equivalentRank": 301,
+    "equivalentAward": "",
+    "medalRule": {
+      "official": {
+        "gold": 30,
+        "silver": 60,
+        "bronze": 90
+      }
+    },
+    "bounds": [
+      {
+        "medal": "Gold",
+        "min": 1,
+        "max": 30
+      },
+      {
+        "medal": "Silver",
+        "min": 31,
+        "max": 90
+      },
+      {
+        "medal": "Bronze",
+        "min": 91,
+        "max": 180
+      }
+    ]
   }
 ]

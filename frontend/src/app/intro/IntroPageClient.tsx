@@ -103,7 +103,7 @@ const IntroPageClient = ({ category }: IntroPageClientProps) => {
     setLoading(true);
     try {
       const res = await axios.get<{ code: number; data: MemberAppointment[] }>('/api/association-member/list', {
-        params: { term }
+        params: term === 'all' ? {} : { term }
       });
       setMembers(res.data.data || []);
     } finally {
@@ -155,7 +155,7 @@ const IntroPageClient = ({ category }: IntroPageClientProps) => {
                     <div className="member-term-control">
                       <Text strong>学年</Text>
                       <Select className="bits-select" value={selectedTerm || undefined} onChange={handleTermChange}
-                        placeholder="选择学年" options={terms.map(term => ({ label: term, value: term }))} />
+                        placeholder="选择学年" options={[{label: '全部学年', value: 'all'}, ...terms.map(term => ({ label: term, value: term }))]} />
                     </div>
                     <div className="member-dept-tabs" aria-label="校队成员职务筛选">
                       {[{ value: 'all', label: '全部职务' }, ...memberRoles].map(role => (
