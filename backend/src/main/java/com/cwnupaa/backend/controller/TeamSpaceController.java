@@ -4,6 +4,8 @@ import com.cwnupaa.backend.common.Result;
 import com.cwnupaa.backend.utils.SecurityUtils;
 import com.cwnupaa.backend.utils.BestiRecordPolicy;
 import com.cwnupaa.backend.service.TeamMembershipService;
+import com.cwnupaa.backend.service.ForumImageService;
+import com.cwnupaa.backend.service.ForumImageService.Parent;
 import com.cwnupaa.backend.service.HistoricalAwardService;
 import com.cwnupaa.backend.service.RatingRefreshRequested;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,10 +13,13 @@ import org.springframework.context.ApplicationEventPublisher;
 import com.cwnupaa.backend.vo.UserProfileVO;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
@@ -32,9 +37,11 @@ public class TeamSpaceController {
     static final Set<String> CATEGORIES = Set.of("discussion", "training", "experience", "announcement");
     private final JdbcTemplate db;
     private final TeamMembershipService membership;
-    public TeamSpaceController(JdbcTemplate db, TeamMembershipService membership) {
+    private final ForumImageService forumImages;
+    public TeamSpaceController(JdbcTemplate db, TeamMembershipService membership, ForumImageService forumImages) {
         this.db = db;
         this.membership = membership;
+        this.forumImages = forumImages;
     }
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Result<String>> handleStatus(ResponseStatusException exception) {
@@ -269,10 +276,27 @@ public class TeamSpaceController {
         forumMember(request);
         return Result.success(row("SELECT t.*,u.user_name AS author_name FROM besti_forum_topic t JOIN users u ON u.user_id=t.author_id WHERE t.id=?",id));
     }
+    @GetMapping("/forum-images/{id}")
+    public ResponseEntity<byte[]> forumImage(HttpServletRequest request, @PathVariable UUID id) {
+        forumMember(request);
+        var image = forumImages.read(id);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(image.mediaType()))
+            .cacheControl(CacheControl.noStore().cachePrivate()).varyBy("Cookie")
+            .header("X-Content-Type-Options", "nosniff").header("Cross-Origin-Resource-Policy", "same-origin")
+            .body(image.bytes());
+    }
     @PostMapping("/topics")
+    @Transactional
     public Result<?> createTopic(HttpServletRequest request,@RequestBody Topic topic) {
+        return createTopic(request, topic, List.of());
+    }
+    @PostMapping(path="/topics/with-images", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public Result<?> createTopic(HttpServletRequest request, @RequestPart("payload") Topic topic,
+                                 @RequestPart("images") List<MultipartFile> images) {
         var u=forumMember(request);validateTopic(u,topic);
         Long id=db.queryForObject("INSERT INTO besti_forum_topic(author_id,category,title,content) VALUES(?,?,?,?) RETURNING id",Long.class,u.getUserId(),topic.category(),text(topic.title(),200,true),text(topic.content(),20000,true));
+        forumImages.sync(Parent.TOPIC, id, topic.content(), images);
         return Result.success(Map.of("id",id));
     }
     private void validateTopic(UserProfileVO u,Topic topic) {
@@ -283,11 +307,18 @@ public class TeamSpaceController {
     @PutMapping("/topics/{id}")
     @Transactional
     public Result<?> editTopic(HttpServletRequest request,@PathVariable long id,@RequestBody Topic topic) {
+        return editTopic(request, id, topic, List.of());
+    }
+    @PutMapping(path="/topics/{id}/with-images", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public Result<?> editTopic(HttpServletRequest request, @PathVariable long id, @RequestPart("payload") Topic topic,
+                               @RequestPart("images") List<MultipartFile> images) {
         var u=forumMember(request);validateTopic(u,topic);
         var existing=row("SELECT author_id,locked FROM besti_forum_topic WHERE id=? FOR UPDATE",id);
         require(number(existing,"author_id")==u.getUserId(),"只能编辑自己的帖子");
         require(!Boolean.TRUE.equals(existing.get("locked")) || moderator(u),"此讨论已锁定");
         db.update("UPDATE besti_forum_topic SET category=?,title=?,content=?,updated_at=now() WHERE id=?",topic.category(),text(topic.title(),200,true),text(topic.content(),20000,true),id);
+        forumImages.sync(Parent.TOPIC, id, topic.content(), images);
         return Result.success("帖子已更新");
     }
     @DeleteMapping("/topics/{id}")
@@ -313,20 +344,34 @@ public class TeamSpaceController {
     @PostMapping("/topics/{id}/replies")
     @Transactional
     public Result<?> reply(HttpServletRequest request,@PathVariable long id,@RequestBody Reply reply) {
+        return reply(request, id, reply, List.of());
+    }
+    @PostMapping(path="/topics/{id}/replies/with-images", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public Result<?> reply(HttpServletRequest request, @PathVariable long id, @RequestPart("payload") Reply reply,
+                           @RequestPart("images") List<MultipartFile> images) {
         var u=forumMember(request);var topic=row("SELECT locked FROM besti_forum_topic WHERE id=? FOR UPDATE",id);
         require(!Boolean.TRUE.equals(topic.get("locked")),"此讨论已锁定");
         String content=text(reply.content(),10000,true);
         Long replyId=db.queryForObject("INSERT INTO besti_forum_reply(topic_id,author_id,content) VALUES(?,?,?) RETURNING id",Long.class,id,u.getUserId(),content);
+        forumImages.sync(Parent.REPLY, replyId, content, images);
         db.update("UPDATE besti_forum_topic SET updated_at=now() WHERE id=?",id);
         return Result.success(Map.of("id",replyId));
     }
     @PutMapping("/replies/{id}")
     @Transactional
     public Result<?> editReply(HttpServletRequest request,@PathVariable long id,@RequestBody Reply reply) {
+        return editReply(request, id, reply, List.of());
+    }
+    @PutMapping(path="/replies/{id}/with-images", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public Result<?> editReply(HttpServletRequest request, @PathVariable long id, @RequestPart("payload") Reply reply,
+                               @RequestPart("images") List<MultipartFile> images) {
         var u=forumMember(request);var r=row("SELECT r.author_id,t.locked FROM besti_forum_reply r JOIN besti_forum_topic t ON t.id=r.topic_id WHERE r.id=? FOR UPDATE OF t",id);
         require(number(r,"author_id")==u.getUserId(),"只能编辑自己的回复");
         require(!Boolean.TRUE.equals(r.get("locked")) || moderator(u),"此讨论已锁定");
         db.update("UPDATE besti_forum_reply SET content=?,updated_at=now() WHERE id=?",text(reply.content(),10000,true),id);
+        forumImages.sync(Parent.REPLY, id, reply.content(), images);
         return Result.success("回复已更新");
     }
     @DeleteMapping("/replies/{id}")

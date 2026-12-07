@@ -94,7 +94,7 @@ class HistoricalAwardServiceTests {
     }
     @Test void officialRolesAppearAlongsidePersonalRecordsWithExpiryAndVisibility() {
         db.update("INSERT INTO association_member VALUES(1,2,'2024-2025学年','ACM 校队','校队队长','2024-09-01','2025-08-31')");
-        var controller=new com.cwnupaa.backend.controller.TeamSpaceController(db,mock(TeamMembershipService.class));
+        var controller=new TeamSpaceController(db,mock(TeamMembershipService.class),mock(ForumImageService.class));
         var result=(Map<?,?>)controller.publicRecords(2L,1).getData();
         var positions=(List<Map<String,Object>>)result.get("positions");
         assertThat(positions).hasSize(1);
@@ -156,7 +156,7 @@ class HistoricalAwardServiceTests {
         importRows(List.of(row("formal",1,"20260001","张三"),row("star",1,"20260001","张三"),row("prelim",1,"20260001","张三")));
         assertThat(record(2,"star")).containsEntry("is_starred",true).containsEntry("award_level","国家级").containsEntry("award_grade","三等奖").containsEntry("contest_award","铜牌");
         assertThat(record(2,"prelim")).containsEntry("kind","registration");
-        var controller=new TeamSpaceController(db,mock(TeamMembershipService.class));
+        var controller=new TeamSpaceController(db,mock(TeamMembershipService.class),mock(ForumImageService.class));
         var result=(Map<?,?>)controller.publicRecords(2L,1).getData();
         assertThat(result.get("awards")).isEqualTo(1L);assertThat(result.get("starred")).isEqualTo(1L);assertThat(result.get("total")).isEqualTo(3L);
     }

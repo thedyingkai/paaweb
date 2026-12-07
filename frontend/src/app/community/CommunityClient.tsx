@@ -22,6 +22,7 @@ import {
 import Link from "next/link";
 import SiteHeader from "../components/SiteHeader";
 import { TeamIdentity, teamApi, teamError } from "@/lib/besti";
+import { ForumBody, ForumComposer, forumDraft, saveForumContent, type ForumDraft } from "./ForumComposer";
 
 const categories: Record<string, string> = {
   discussion: "日常讨论",
@@ -64,18 +65,18 @@ export default function CommunityClient() {
   const [replies, setReplies] = useState<Reply[]>([]);
   const [replyPage, setReplyPage] = useState(1);
   const [replyTotal, setReplyTotal] = useState(0);
-  const [replyText, setReplyText] = useState("");
+  const [replyText, setReplyText] = useState<ForumDraft>(() => forumDraft());
   const [editor, setEditor] = useState(false);
   const [editing, setEditing] = useState<Topic>();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
   const [replyEdit, setReplyEdit] = useState<Reply>();
-  const [replyEditText, setReplyEditText] = useState("");
+  const [replyEditText, setReplyEditText] = useState<ForumDraft>(() => forumDraft());
   useEffect(() => {
     teamApi<TeamIdentity>("/me")
       .then((identity) => {
         if (identity.communityAccess) setMe(identity);
-        else setAccessError("你已完成学生身份认证，当前为普通参赛者。校队交流区需由管理员确认校队资格后开放。");
+        else setAccessError("校队交流区只向任期内的校队成员和交流区管理员开放。");
       })
       .catch((e) => setAccessError(teamError(e)))
       .finally(() => setLoading(false));
@@ -110,7 +111,7 @@ export default function CommunityClient() {
       const t = await teamApi<Topic>(`/topics/${id}`);
       setActive(t);
       setReplyPage(1);
-      setReplyText("");
+      setReplyText(forumDraft());
       await loadReplies(id, 1);
     } catch (e) {
       message.error(teamError(e));
@@ -121,22 +122,22 @@ export default function CommunityClient() {
     setEditing(t);
     form.setFieldsValue(
       t
-        ? { category: t.category, title: t.title, content: t.content }
-        : { category: "discussion" },
+        ? { category: t.category, title: t.title, content: forumDraft(t.content) }
+        : { category: "discussion", content: forumDraft() },
     );
     setEditor(true);
   };
   const save = async (v: {
     category: string;
     title: string;
-    content: string;
+    content: ForumDraft;
   }) => {
     setBusy(true);
     try {
-      await teamApi(
+      await saveForumContent(
         editing ? `/topics/${editing.id}` : "/topics",
         editing ? "PUT" : "POST",
-        v,
+        v.content, 20000, { category: v.category, title: v.title },
       );
       setEditor(false);
       await load();
@@ -152,10 +153,8 @@ export default function CommunityClient() {
     if (!active) return;
     setBusy(true);
     try {
-      await teamApi(`/topics/${active.id}/replies`, "POST", {
-        content: replyText,
-      });
-      setReplyText("");
+      await saveForumContent(`/topics/${active.id}/replies`, "POST", replyText, 10000);
+      setReplyText(forumDraft());
       const last = Math.ceil((replyTotal + 1) / 50);
       setReplyPage(last);
       await loadReplies(active.id, last);
@@ -318,7 +317,7 @@ export default function CommunityClient() {
                   margin: "24px 0",
                 }}
               >
-                {active.content}
+                <ForumBody content={active.content} />
               </div>
               <Space wrap>
                 {active.author_id === me.userId && (
@@ -391,7 +390,7 @@ export default function CommunityClient() {
                             disabled={active.locked && !me.moderator}
                             onClick={() => {
                               setReplyEdit(r);
-                              setReplyEditText(r.content);
+                              setReplyEditText(forumDraft(r.content));
                             }}
                           >
                             编辑
@@ -416,15 +415,7 @@ export default function CommunityClient() {
                           </Popconfirm>
                         )}
                       </Space>
-                      <p
-                        style={{
-                          whiteSpace: "pre-wrap",
-                          overflowWrap: "anywhere",
-                          lineHeight: 1.8,
-                        }}
-                      >
-                        {r.content}
-                      </p>
+                      <ForumBody content={r.content} />
                     </div>
                   </List.Item>
                 )}
@@ -450,11 +441,11 @@ export default function CommunityClient() {
                 />
               ) : (
                 <div style={{ marginTop: 24 }}>
-                  <Input.TextArea
-                    aria-label="回复内容"
+                  <ForumComposer
+                    label="回复内容"
                     rows={5}
                     value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
+                    onChange={setReplyText}
                     maxLength={10000}
                     placeholder="写下你的回复…"
                   />
@@ -462,7 +453,7 @@ export default function CommunityClient() {
                     type="primary"
                     style={{ marginTop: 12 }}
                     loading={busy}
-                    disabled={!replyText.trim()}
+                    disabled={!replyText.text.trim()}
                     onClick={sendReply}
                   >
                     发表回复
@@ -502,14 +493,10 @@ export default function CommunityClient() {
             <Form.Item
               name="content"
               label="正文"
-              rules={[{ required: true, whitespace: true, max: 20000 }]}
+              rules={[{ validator: (_, draft?: ForumDraft) => draft?.text.trim()
+                ? Promise.resolve() : Promise.reject(new Error("请填写正文或插入图片")) }]}
             >
-              <Input.TextArea
-                rows={12}
-                maxLength={20000}
-                showCount
-                placeholder="支持普通文本与代码。内容仅校队成员可见。"
-              />
+              <ForumComposer label="正文" rows={10} maxLength={20000} placeholder="写下你想讨论的内容…" />
             </Form.Item>
             <Button type="primary" htmlType="submit" loading={busy}>
               发布
@@ -525,9 +512,7 @@ export default function CommunityClient() {
             if (!replyEdit || !active) return;
             setBusy(true);
             try {
-              await teamApi(`/replies/${replyEdit.id}`, "PUT", {
-                content: replyEditText,
-              });
+              await saveForumContent(`/replies/${replyEdit.id}`, "PUT", replyEditText, 10000);
               setReplyEdit(undefined);
               await loadReplies(active.id, replyPage);
             } catch (e) {
@@ -537,11 +522,11 @@ export default function CommunityClient() {
             }
           }}
         >
-          <Input.TextArea
+          <ForumComposer label="编辑回复内容"
             rows={7}
             maxLength={10000}
             value={replyEditText}
-            onChange={(e) => setReplyEditText(e.target.value)}
+            onChange={setReplyEditText}
           />
         </Modal>
       </main>

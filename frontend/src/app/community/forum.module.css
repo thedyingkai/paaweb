@@ -1,0 +1,14 @@
+.composer { display: grid; gap: 8px; }
+.input {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 5rem;
+  border: 1px solid #a8b4c1; border-radius: 7px; padding: 8px 11px;
+  background: var(--ant-color-bg-container, #fff); color: inherit; font: inherit; line-height: 1.6;
+}
+.input:focus-visible { outline: 2px solid #1677ff; outline-offset: 1px; }
+.tools { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+.tools > span, .caption { color: var(--ant-color-text-secondary, #586778); font-size: 13px; }
+.preview { border-inline-start: 2px solid #9dc8e8; padding-inline-start: 12px; }
+.caption { margin-bottom: 4px; }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.picture { display: block; width: fit-content; max-width: 100%; margin: 6px 0; }
+.picture img { display: block; max-width: 100%; max-height: 65vh; width: auto; height: auto; border-radius: 6px; }

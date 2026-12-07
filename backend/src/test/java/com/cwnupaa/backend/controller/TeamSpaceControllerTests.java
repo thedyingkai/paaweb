@@ -2,6 +2,7 @@ package com.cwnupaa.backend.controller;
 
 import com.cwnupaa.backend.vo.UserProfileVO;
 import com.cwnupaa.backend.service.TeamMembershipService;
+import com.cwnupaa.backend.service.ForumImageService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,7 +17,8 @@ import static org.mockito.Mockito.*;
 class TeamSpaceControllerTests {
     private final JdbcTemplate db=mock(JdbcTemplate.class);
     private final TeamMembershipService membership=mock(TeamMembershipService.class);
-    private final TeamSpaceController controller=new TeamSpaceController(db,membership);
+    private final ForumImageService images = mock(ForumImageService.class);
+    private final TeamSpaceController controller=new TeamSpaceController(db,membership,images);
     private MockHttpServletRequest request(String role,String status) {
         var request=new MockHttpServletRequest();var user=new UserProfileVO();
         user.setUserId(7L);user.setUserAccount("student".equals(role)?"member":"admin");user.setUserName("测试成员");
@@ -52,12 +54,17 @@ class TeamSpaceControllerTests {
             ()->controller.replies(req,1,1),
             ()->controller.reply(req,1,reply),
             ()->controller.editReply(req,1,reply),
+            ()->controller.forumImage(req, java.util.UUID.randomUUID()),
+            ()->controller.createTopic(req,topic,List.of()),
+            ()->controller.editTopic(req,1,topic,List.of()),
+            ()->controller.reply(req,1,reply,List.of()),
+            ()->controller.editReply(req,1,reply,List.of()),
             ()->controller.deleteReply(req,1)
         );
         for(var attempt:attempts) {
             assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,attempt).getStatusCode());
         }
-        verifyNoInteractions(db);
+        verifyNoInteractions(db, images);
     }
     @Test void currentMembershipGrantsForumAccessWithoutAdministrativePrivileges() {
         when(membership.isCurrentMember(7L)).thenReturn(true);
@@ -69,6 +76,19 @@ class TeamSpaceControllerTests {
         when(db.queryForList(anyString(),eq(1L))).thenReturn(List.of(Map.of("id",1L,"content","内部内容")));
         assertNotNull(controller.topic(req,1).getData());
         assertThrows(ResponseStatusException.class,()->controller.moderate(req,1,new TeamSpaceController.Moderation(true,false)));
+    }
+    @Test void imageLinkRechecksMembershipAndCannotBeCachedAcrossViewers() {
+        var id = java.util.UUID.randomUUID();
+        var req = request("student", "normal");
+        when(membership.isCurrentMember(7L)).thenReturn(true, false);
+        when(images.read(id)).thenReturn(new ForumImageService.Image("image/png", new byte[]{1, 2, 3}));
+        var response = controller.forumImage(req, id);
+        assertArrayEquals(new byte[]{1, 2, 3}, response.getBody());
+        assertTrue(response.getHeaders().getCacheControl().contains("no-store"));
+        assertTrue(response.getHeaders().getCacheControl().contains("private"));
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class, () -> controller.forumImage(req, id)).getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(ResponseStatusException.class, () -> controller.forumImage(new MockHttpServletRequest(), id)).getStatusCode());
+        verify(images, times(1)).read(id);
     }
     @Test void ordinaryParticipantsCanStillMaintainTheirOwnAwards() {
         when(db.queryForObject(anyString(),eq(Long.class),any(Object[].class))).thenReturn(19L);
