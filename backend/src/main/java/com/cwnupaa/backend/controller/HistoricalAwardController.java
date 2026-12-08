@@ -36,6 +36,10 @@ public class HistoricalAwardController {
     public Result<?> preview(HttpServletRequest req,@RequestBody HistoricalAwardService.ImportInput input) {return Result.success(service.preview(actor(req),input.rows()));}
     @PostMapping("/roster/import")
     public Result<?> importRoster(HttpServletRequest req,@RequestBody HistoricalAwardService.ImportInput input) {return Result.success(service.importRoster(actor(req),input));}
+    @PostMapping("/roster/published-names")
+    public Result<?> matchPublishedNames(HttpServletRequest req,@RequestParam(defaultValue="false") boolean apply) {
+        return Result.success(service.matchPublishedNames(actor(req),apply));
+    }
     @GetMapping("/links")
     public Result<?> links(HttpServletRequest req) {return Result.success(service.links(actor(req)));}
     @GetMapping("/links/{id}/audit")

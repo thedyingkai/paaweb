@@ -152,6 +152,20 @@ class HistoricalAwardServiceTests {
         service.linkVerifiedUser(9);
         assertThat(db.queryForObject("SELECT status FROM besti_honor_link",String.class)).isEqualTo("waiting");
     }
+    @Test void publishedNamesWaitForVerificationAndPreserveNumberedReservations() {
+        importRows(List.of(row("formal",2,"20269999","李四")));
+        assertThat(service.matchPublishedNames(actor(1),false)).containsEntry("waiting",2).containsEntry("ambiguous",3);
+        assertThat(count("besti_honor_link")).isEqualTo(1);
+        service.matchPublishedNames(actor(1),true);
+        assertThat(service.matchPublishedNames(actor(1),true)).containsEntry("waiting",0);
+        db.update("UPDATE users SET account_status='normal' WHERE user_id=9");
+        service.linkVerifiedUser(9);
+        service.linkVerifiedUser(9);
+        assertThat(count("besti_member_record")).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT status FROM besti_honor_link WHERE honor_uid='formal'",String.class)).isEqualTo("waiting");
+        assertThat(db.queryForList("SELECT student_number FROM besti_honor_link WHERE user_id=9",String.class)).containsOnly("20260009");
+        assertThat(db.queryForObject("SELECT count(*) FROM besti_honor_link WHERE honor_uid='missing'",Long.class)).isZero();
+    }
     @Test void starredMedalsAndPreliminaryAppearWithoutBecomingOfficialAwards() {
         importRows(List.of(row("formal",1,"20260001","张三"),row("star",1,"20260001","张三"),row("prelim",1,"20260001","张三")));
         assertThat(record(2,"star")).containsEntry("is_starred",true).containsEntry("award_level","国家级").containsEntry("award_grade","三等奖").containsEntry("contest_award","铜牌");

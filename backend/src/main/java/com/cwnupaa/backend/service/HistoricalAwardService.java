@@ -111,6 +111,10 @@ public class HistoricalAwardService {
     private boolean same(Identity user,Map<String,Object> link) {
         return user.school.equals(str(link.get("school_name"))) && user.number.equals(str(link.get("student_number"))) && user.name.equals(str(link.get("real_name")));
     }
+    private boolean waitingForName(Map<String,Object> link,String school,String name) {
+        return link!=null && "waiting".equals(link.get("status")) && str(link.get("student_number")).isEmpty()
+                && school.equals(link.get("school_name")) && name.equals(link.get("real_name"));
+    }
     private Map<String,Object> link(Honor honor,int index,boolean create) {
         String member=honor.member(index);
         var row=one("SELECT * FROM besti_honor_link WHERE honor_uid=? AND member_index=?",honor.uid,index);
@@ -240,7 +244,7 @@ public class HistoricalAwardService {
         var l=link(h,index,true);long id=num(l,"id");
         db.update("UPDATE besti_honor_link SET member_name=?,source_hash=?,source_snapshot=?,school_name=?,student_number=?,real_name=?,user_id=?,status=?,assigned_by=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",h.member(index),h.hash,write(h.raw),school,number,name,owner,owner==null?"waiting":"linked",actor,id);
         if(owner!=null) publish(h,id,owner,actor);
-        audit(id,null,actor,action,"学校："+school+"；学号："+number+"；姓名："+name+"；"+(owner==null?"待实名自动关联":"已关联个人档案"));
+        audit(id,null,actor,action,"学校："+school+(number.isBlank()?"":"；学号："+number)+"；姓名："+name+"；"+(owner==null?"待实名自动关联":"已关联个人档案"));
     }
     private void publish(Honor h,long linkId,long owner,long actor) {
         boolean star=Boolean.FALSE.equals(h.raw.get("official"));
@@ -276,7 +280,7 @@ public class HistoricalAwardService {
                 if(!slots.add(h.uid+":"+r.memberIndex) || !identities.add(h.uid+":"+school+":"+number)) throw fail(HttpStatus.CONFLICT,"同一战绩的队员名额或学号重复");
                 ensureUnique(h.uid,r.memberIndex,school,number);
                 var l=link(h,r.memberIndex,false);
-                if(!available(l) && (!school.equals(l.get("school_name")) || !number.equals(l.get("student_number")) || !name.equals(l.get("real_name")))) throw fail(HttpStatus.CONFLICT,"该名额已有不同的身份归属，须先撤销后重新登记");
+                if(!available(l) && !waitingForName(l,school,name) && (!school.equals(l.get("school_name")) || !number.equals(l.get("student_number")) || !name.equals(l.get("real_name")))) throw fail(HttpStatus.CONFLICT,"该名额已有不同的身份归属，须先撤销后重新登记");
                 var users=db.queryForList(IDENTITY_SQL+"AND v.university_name=? AND u.number_id=? AND u.real_name=?",school,number,name);
                 if(users.size()>1) throw fail(HttpStatus.CONFLICT,"实名信息匹配多个账号，需人工排查");
                 Long userId=users.isEmpty()?null:num(users.getFirst(),"user_id");
@@ -302,17 +306,47 @@ public class HistoricalAwardService {
         RatingRefreshRequested.publish(ratingEvents);
         return Map.of("matched",preview.get("matched"),"waiting",preview.get("waiting"),"count",items.size());
     }
-    /** Called inside the existing verified-identity workflow. Only administrator-approved identity tuples auto-link. */
+    /** A manager can register the names printed in the public catalog for later identity matching. */
+    @Transactional
+    public Map<String,Integer> matchPublishedNames(UserProfileVO actor,boolean apply) {
+        requireManager(actor);
+        var all=catalog(apply);
+        var occupied=new HashSet<String>();
+        for(var row:db.queryForList("SELECT honor_uid,member_index FROM besti_honor_link"))
+            occupied.add(row.get("honor_uid")+":"+row.get("member_index"));
+        var accounts=new HashMap<String,List<Map<String,Object>>>();
+        for(var user:db.queryForList(IDENTITY_SQL+"AND v.university_name=?",SCHOOL))
+            accounts.computeIfAbsent(str(user.get("real_name")),key->new ArrayList<>()).add(user);
+        int matched=0,waiting=0,ambiguous=0;
+        for(var h:all.values()) for(int i=1;i<=h.members.size();i++) {
+            if(occupied.contains(h.uid+":"+i)) continue;
+            String name=h.member(i);
+            if(name.isBlank()) continue;
+            var candidates=accounts.getOrDefault(name,List.of());
+            if(Collections.frequency(h.members,name)>1 || candidates.size()>1) {ambiguous++;continue;}
+            var user=candidates.isEmpty()?null:candidates.getFirst();
+            String number=user==null?"":str(user.get("number_id"));
+            Long owner=number.isBlank()?null:num(user,"user_id");
+            if(owner==null) waiting++;else {ensureUnique(h.uid,i,SCHOOL,number);matched++;}
+            if(apply) assign(h,i,SCHOOL,number,name,owner,actor.getUserId(),"roster_import");
+        }
+        if(apply && matched>0) RatingRefreshRequested.publish(ratingEvents);
+        return Map.of("matched",matched,"waiting",waiting,"ambiguous",ambiguous);
+    }
+
+    /** Called after identity verification; a numbered roster entry always requires that exact number. */
     @Transactional
     public void linkVerifiedUser(long userId) {
         Identity user;try {user=identity(userId);}catch(ResponseStatusException ignored){return;}
-        var candidates=db.queryForList("SELECT * FROM besti_honor_link WHERE user_id=? OR (school_name=? AND student_number=? AND real_name=? AND status='waiting')",userId,user.school,user.number,user.name);
+        var candidates=db.queryForList("SELECT * FROM besti_honor_link WHERE user_id=? OR (school_name=? AND (student_number=? OR student_number='') AND real_name=? AND status='waiting')",userId,user.school,user.number,user.name);
         if(candidates.isEmpty()) return;
         var all=catalog(true);
+        boolean uniqueName=db.queryForList(IDENTITY_SQL+"AND v.university_name=? AND u.real_name=?",user.school,user.name).size()==1;
         for(var prior:candidates) {
             var l=one("SELECT * FROM besti_honor_link WHERE id=?",prior.get("id"));
-            if(!Objects.equals(l.get("user_id"),userId) && !("waiting".equals(l.get("status")) && same(user,l))) continue;
-            if(!same(user,l)) {
+            boolean matchName=uniqueName && waitingForName(l,user.school,user.name);
+            if(!Objects.equals(l.get("user_id"),userId) && !("waiting".equals(l.get("status")) && (same(user,l)||matchName))) continue;
+            if(!same(user,l) && !matchName) {
                 db.update("UPDATE besti_honor_link SET user_id=NULL,status='waiting',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",l.get("id"));
                 db.update("UPDATE besti_member_record SET status='rejected',review_note='实名信息已变化，等待重新核验',version=version+1 WHERE history_link_id=?",l.get("id"));
                 audit(num(l,"id"),null,userId,"identity_changed","实名身份与原归属不一致，停止展示");

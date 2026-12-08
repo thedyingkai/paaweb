@@ -2118,7 +2118,11 @@
     "family": "CCPC",
     "tier": "invitational",
     "team": "罚时罚到外婆桥",
-    "members": [],
+    "members": [
+      "于凯",
+      "林丹阳",
+      "于笑尘"
+    ],
     "award": "",
     "official": true,
     "rank": 289,
@@ -2150,7 +2154,8 @@
     "contestAward": "优胜奖",
     "awardLevel": "省部级",
     "awardGrade": "优秀奖",
-    "equivalentContestAward": ""
+    "equivalentContestAward": "",
+    "memberEvidence": "该站组委会团队获奖记录载明三名队员，队名与 2025 年福建邀请赛及三场预选赛同校同阵容的实名榜交叉核对。"
   },
   {
     "uid": "71acd4b3961cdc74a73e",

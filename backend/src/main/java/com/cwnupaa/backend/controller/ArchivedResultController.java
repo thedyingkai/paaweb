@@ -1,6 +1,7 @@
 package com.cwnupaa.backend.controller;
 
 import com.cwnupaa.backend.common.Result;
+import com.cwnupaa.backend.service.HistoricalResultBoards;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,6 +10,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 
 @RestController
@@ -16,10 +20,12 @@ import java.util.List;
 public class ArchivedResultController {
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private final HistoricalResultBoards history;
 
-    public ArchivedResultController(JdbcTemplate db, ObjectMapper json) {
+    public ArchivedResultController(JdbcTemplate db, ObjectMapper json, HistoricalResultBoards history) {
         this.db = db;
         this.json = json;
+        this.history = history;
     }
 
     private JsonNode read(String value) {
@@ -37,6 +43,10 @@ public class ArchivedResultController {
 
     @GetMapping("/{slug}")
     public Result<JsonNode> board(@PathVariable String slug) {
+        if (slug.startsWith(HistoricalResultBoards.PREFIX)) {
+            return Result.success(history.board(slug.substring(HistoricalResultBoards.PREFIX.length()))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到该场成绩")));
+        }
         var result = db.queryForList("""
                 SELECT jsonb_build_object('board', b.summary, 'rows', COALESCE((
                     SELECT jsonb_agg(e.detail ORDER BY e.sort_order, e.entry_key)
@@ -73,6 +83,14 @@ public class ArchivedResultController {
                   )))
                 ORDER BY b.summary->>'date' DESC, b.slug, e.sort_order
                 """, String.class, userId);
-        return Result.success(rows.stream().map(this::read).toList());
+        var results = new ArrayList<>(rows.stream().map(this::read).toList());
+        var keys = new HashSet<String>();
+        results.forEach(row -> keys.add(row.path("result").path("key").asText()));
+        for (JsonNode row : history.personal(userId)) {
+            if (keys.add(row.path("result").path("key").asText())) results.add(row);
+        }
+        results.sort(Comparator.comparing((JsonNode row) -> row.path("board").path("date").asText()).reversed()
+                .thenComparing(row -> row.path("board").path("slug").asText()));
+        return Result.success(results);
     }
 }
