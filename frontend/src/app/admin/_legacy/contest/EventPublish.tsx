@@ -205,7 +205,7 @@ const EventPublish: React.FC = () => {
                     }}
                 >
                     <Form.Item name="signupMode" label="参赛方式">
-                        <Radio.Group options={[{label:'自主报名',value:'open'},{label:'按确定名单导入',value:'roster'}]} />
+                        <Radio.Group options={[{label:'自主报名',value:'open'},{label:'现役校队成员自报（个人赛）',value:'squad'},{label:'按确定名单导入',value:'roster'}]} />
                     </Form.Item>
                     <Row gutter={24}>
                         <Col span={12}>
@@ -247,6 +247,7 @@ const EventPublish: React.FC = () => {
                             <Form.Item name="rankType" label="榜单赛制" rules={[{ required: true }]}>
                                 <Select size="large">
                                     <Option value="XCPC">XCPC</Option>
+                                    <Option value="NOWCODER">牛客集训营</Option>
                                     <Option value="LANQIAO">LANQIAO</Option>
                                     <Option value="GPLT">GPLT</Option>
                                 </Select>

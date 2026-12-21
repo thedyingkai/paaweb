@@ -1836,7 +1836,7 @@ BEGIN;
 ALTER TABLE event ALTER COLUMN signup_end DROP NOT NULL;
 ALTER TABLE event ALTER COLUMN max_signup DROP NOT NULL;
 ALTER TABLE event ADD COLUMN IF NOT EXISTS signup_mode varchar(16) NOT NULL DEFAULT 'open'
-    CHECK (signup_mode IN ('open', 'roster'));
+    CHECK (signup_mode IN ('open', 'roster', 'squad'));
 CREATE TABLE IF NOT EXISTS event_roster (
     roster_id bigserial PRIMARY KEY,
     event_id bigint NOT NULL REFERENCES event(event_id) ON DELETE CASCADE,

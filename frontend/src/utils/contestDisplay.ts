@@ -1,5 +1,6 @@
 const CONTEST_TYPE_TEXT: Record<string, string> = {
   XCPC: 'XCPC',
+  NOWCODER: '牛客集训营',
   LANQIAO: 'LANQIAO',
   GPLT: 'GPLT'
 };

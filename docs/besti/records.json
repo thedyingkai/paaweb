@@ -1,5 +1,52 @@
 [
   {
+    "uid": "e9624705ecb9abf5ee00",
+    "academicYear": "2026",
+    "date": "2026-12-20",
+    "event": "「华为杯」第 51 届 ICPC 国际大学生程序设计竞赛区域赛南昌站 - 正式赛",
+    "family": "ICPC",
+    "tier": "regional",
+    "team": "来自瓦纳海姆",
+    "members": [
+      "于凯",
+      "岳金涛",
+      "冷亚纹"
+    ],
+    "award": "铜牌",
+    "official": true,
+    "rank": 229,
+    "officialRank": 213,
+    "solved": 3,
+    "penalty": 893,
+    "sources": [
+      {
+        "name": "XCPCIO",
+        "url": "https://board.xcpcio.com/icpc/51st/nanchang"
+      },
+      {
+        "name": "RankLand",
+        "url": "https://rl.algoux.cn/ranklist/icpc2026nanchang"
+      }
+    ],
+    "sourceRefs": {
+      "xcpcio": "icpc/51st/nanchang",
+      "rankland": "icpc2026nanchang"
+    },
+    "notes": "",
+    "awardBasis": "XCPCIO 正式队奖牌名额为 40 金、80 银、120 铜，本队排名第 213，获铜牌。",
+    "title": "「华为杯」第 51 届 ICPC 国际大学生程序设计竞赛区域赛南昌站 - 正式赛 · 铜牌",
+    "imageUrl": "",
+    "totalTeams": 417,
+    "totalOfficialTeams": 397,
+    "teamCountSource": "XCPCIO 正式赛榜单",
+    "location": "南昌",
+    "contestAward": "铜牌",
+    "awardLevel": "国家级",
+    "awardGrade": "三等奖",
+    "equivalentContestAward": "",
+    "sortOrder": 129
+  },
+  {
     "uid": "ecb0f7eb4c8c67856799",
     "academicYear": "2026",
     "date": "2026-12-06",

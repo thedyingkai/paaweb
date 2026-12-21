@@ -218,6 +218,11 @@ const SchoolSignupManager: React.FC = () => {
     }
   );
 
+  if (eventInfo.signupMode === 'squad') return <Card>
+    <Button type="link" onClick={() => navigate('/admin/school/signups')}>返回</Button>
+    <Alert type="info" showIcon message="本场仅限现役校队成员本人报名，不开放代报名、代取消或重报。" />
+  </Card>;
+
   return (
     <Card>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>

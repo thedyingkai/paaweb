@@ -527,6 +527,7 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                     <Tag color={status.color} style={{ flexShrink: 0, margin: 0 }}>{status.text}</Tag>
                 </div>
                 <div style={{ color: '#8c8c8c', fontSize: 12 }}>
+                    {item.signupMode === 'squad' && <Tag color="blue">仅限现役校队成员</Tag>}
                     <ClockCircleOutlined /> 比赛：{dayjs(item.eventStart).format('MM-DD HH:mm')}
                 </div>
             </Link>

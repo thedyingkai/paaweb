@@ -9,6 +9,7 @@ import {
   Descriptions,
   Divider,
   Image,
+  Input,
   Form,
   Modal,
   Popconfirm,
@@ -31,6 +32,7 @@ import {
 } from '@ant-design/icons';
 import axios from 'axios';
 import dayjs from 'dayjs';
+import { ojBindingFields } from '@/lib/ojBinding';
 import { eventSignupPeriod, eventSignupCount } from '@/utils/eventSignup';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -101,6 +103,13 @@ export default function SignupDetailPage() {
   const user = readStoredUser();
   const [form] = Form.useForm();
   const [data, setData] = useState<EventDetail | null>(null);
+  const squad = data?.signupMode === 'squad';
+  const nowcoder = squad && data?.type === 'NOWCODER';
+  const [eligible, setEligible] = useState<boolean | null>();
+  const [uid, setUid] = useState('');
+  const [uidTouched, setUidTouched] = useState(false);
+  const uidError = !nowcoder ? '' : !uid.trim() ? '请填写参赛牛客 UID' :
+    /^[1-9]\d{0,19}$/.test(uid.trim()) ? '' : '请填写个人主页中的数字 UID';
   const [signupInfo, setSignupInfo] = useState<Record<string, unknown> | null>(null);
   const [myTeams, setMyTeams] = useState<Record<string, unknown>[]>([]);
   const [signupOpen, setSignupOpen] = useState(false);
@@ -120,6 +129,15 @@ export default function SignupDetailPage() {
     const detail = res.data.data || null;
     setData(detail);
     if (user && detail) {
+      if (detail.signupMode === 'squad') {
+        const membership = await axios.get('/api/team-space/me').catch(() => null);
+        setEligible(membership?.data?.code === 200 ? membership.data.data.teamMember === true
+          : user.accountStatus === 'normal' ? null : false);
+        if (detail.type === 'NOWCODER') {
+          const profile = await axios.get(`/api/user/profile/${user.userId}`).catch(() => null);
+          setUid(String(profile?.data?.data?.newcoderId || ''));
+        }
+      }
       const signupRes = await axios.get('/api/event/my-signup-detail', { params: { eventId: detail.eventId } }).catch(() => null);
       setSignupInfo(signupRes?.data?.data || null);
     }
@@ -153,6 +171,7 @@ export default function SignupDetailPage() {
   };
 
   const buildPayload = async () => {
+    if (squad) return { eventId: data.eventId, ...(nowcoder && { nowcoderUid: uid.trim() }) };
     const values = await form.validateFields();
     let teamType = values.xcpcType || 'official';
     let isRanking = values.isRanking ? 1 : 0;
@@ -163,6 +182,7 @@ export default function SignupDetailPage() {
   };
 
   const previewSignup = async () => {
+    if (uidError) { setUidTouched(true); return; }
     setSubmitting(true);
     try {
       const payload = await buildPayload();
@@ -171,22 +191,27 @@ export default function SignupDetailPage() {
         setPreviewData(res.data.data);
         setPreviewOpen(true);
       } else message.error(res.data.msg || '预览失败');
+    } catch (error) {
+      message.error(axios.isAxiosError(error) && error.response?.data?.msg || '报名预览失败，请重试');
     } finally {
       setSubmitting(false);
     }
   };
 
   const confirmSignup = async () => {
+    if (uidError) { setUidTouched(true); setPreviewOpen(false); return; }
     setSubmitting(true);
     try {
       const payload = await buildPayload();
       const res = await axios.post('/api/event/signup', payload);
       if (res.data.code === 200) {
-        message.success('报名成功');
+        message.success(squad ? '校队报名已确认' : '报名成功');
         setSignupOpen(false);
         setPreviewOpen(false);
         await refresh();
       } else message.error(res.data.msg || '报名失败');
+    } catch (error) {
+      message.error(axios.isAxiosError(error) && error.response?.data?.msg || '未能确认报名状态，请刷新后查看');
     } finally {
       setSubmitting(false);
     }
@@ -259,7 +284,7 @@ export default function SignupDetailPage() {
             <Card className="content-main-card intro-content-card" variant="borderless" style={{ width: 'min(980px, 100%)', margin: '0 auto' }}>
               <div className="activity-detail-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
                 <Title level={2} style={{ margin: 0 }}>{data.name}</Title>
-                <Space><Button className="bits-ghost-button" icon={<TeamOutlined />} onClick={() => router.push(`/contest/signup/${id}/list`)}>报名名单公示</Button>{status}</Space>
+                <Space>{squad ? <Tag color="blue">仅限现役校队成员</Tag> : <Button className="bits-ghost-button" icon={<TeamOutlined />} onClick={() => router.push(`/contest/signup/${id}/list`)}>报名名单公示</Button>}{status}</Space>
               </div>
               <Space wrap className="activity-meta-row" style={{ marginBottom: 20 }}>
                 <Tag color={data.isTeam ? 'purple' : 'blue'}>{data.isTeam ? '团队赛' : '个人赛'}</Tag>
@@ -271,7 +296,7 @@ export default function SignupDetailPage() {
               <Divider style={{ margin: '0 0 24px 0' }} />
               
               <Descriptions bordered column={1} style={{ marginBottom: 24 }}>
-                <Descriptions.Item label="参赛方式">{data.signupMode === 'roster' ? '按确定名单导入，不开放自主报名' : eventSignupPeriod(data.signupStart, data.signupEnd)}</Descriptions.Item>
+                <Descriptions.Item label={squad ? '校内报名时间' : '参赛方式'}>{data.signupMode === 'roster' ? '按确定名单导入，不开放自主报名' : eventSignupPeriod(data.signupStart, data.signupEnd)}{squad && '（北京时间）'}</Descriptions.Item>
                 <Descriptions.Item label="比赛时间">{dayjs(data.eventStart).format('YYYY-MM-DD HH:mm')} 至 {dayjs(data.eventEnd).format('YYYY-MM-DD HH:mm')}</Descriptions.Item>
                 {data.isTeam === 1 && <Descriptions.Item label="队伍人数限制">{data.minMember} - {data.maxMember} 人</Descriptions.Item>}
               </Descriptions>
@@ -296,10 +321,11 @@ export default function SignupDetailPage() {
                   <Result
                     status="success"
                     icon={<SmileOutlined />}
-                    title={signupStatus === 'approved' ? (data.signupMode === 'roster' ? '您已在确定参赛名单中' : '您已成功报名') : '报名审核中'}
+                    title={signupStatus === 'approved' ? (squad ? '校队报名已确认' : data.signupMode === 'roster' ? '您已在确定参赛名单中' : '您已成功报名') : '报名审核中'}
                     subTitle={<Space wrap>{signupInfo?.seatNumber ? <span>座位：{String(signupInfo.seatNumber)}</span> : null}{signupInfo?.teamTypeDisplay ? <Tag>{groupText(signupInfo.teamTypeDisplay)}</Tag> : null}{signupInfo?.teamName ? <Tag>{String(signupInfo.teamName)}</Tag> : null}{signupInfo?.advisor ? <span>指导老师：{String(signupInfo.advisor)}</span> : null}</Space>}
                     extra={
                       <Space wrap>
+                        {nowcoder && <span>牛客 UID：{asText(signupInfo?.contestAccount, '未填写')}</span>}
                         {hasAdmissionTicketInfo && <Button type="primary" icon={<DownloadOutlined />} onClick={downloadAdmissionTicket}>下载参赛证明 PDF</Button>}
                         {data.signupMode !== 'roster' && (signupEnded ? <Button disabled>报名已结束</Button> : <Popconfirm title="确定取消报名？" onConfirm={cancelSignup}><Button danger>取消报名</Button></Popconfirm>)}
                       </Space>
@@ -308,11 +334,25 @@ export default function SignupDetailPage() {
                 ) : (
                   <>
                     {data.signupMode === 'roster' ? <Alert showIcon type="info" message={user.accountStatus === 'normal' ? '当前实名身份未匹配到确定参赛名单' : '请先完成实名核验以关联参赛名单'} description="名单由赛事管理员统一导入，名单外不能报名。如信息有误，请联系赛事管理员。" /> : <>{signupStatus === 'rejected' && <Alert type="error" showIcon message="报名已拒绝，可重新提交报名。" />}
-                    <Button className="bits-primary-button" disabled={!canSignup} onClick={openSignup}>{signupButtonText}</Button></>}
+                    {squad && canSignup ? eligible === false ?
+                      <Alert showIcon type="info" message="仅限现役校队成员报名" description="当前账号未匹配到在任的校队队长或队员。如有疑问，请联系校队负责人核对名册。" /> :
+                      eligible === null ? <Alert showIcon type="warning" message="未能核验校队身份" action={<Button onClick={refresh}>重新核验</Button>} /> :
+                      <Space direction="vertical" size={14} style={{width:'min(420px, 100%)',textAlign:'left'}}>
+                        {nowcoder && eligible && <div>
+                          <label htmlFor="nowcoder-uid"><strong>参赛牛客 UID</strong> <Typography.Text type="danger">（必填）</Typography.Text></label>
+                          <Input required aria-required="true" aria-invalid={uidTouched && !!uidError} aria-describedby="uid-hint"
+                            status={uidTouched && uidError ? 'error' : undefined} id="nowcoder-uid" inputMode="numeric"
+                            placeholder="填写牛客个人主页的数字 UID" value={uid}
+                            onBlur={() => setUidTouched(true)} onChange={e => setUid(e.target.value)} style={{marginBlock:8}} />
+                          {uidTouched && uidError && <div role="alert"><Typography.Text type="danger">{uidError}</Typography.Text></div>}
+                          <Typography.Text id="uid-hint" type="secondary">{ojBindingFields[0].help} 此处修改仅用于本次报名。</Typography.Text>
+                        </div>}
+                        <Button block type="primary" disabled={!!uidError} loading={eligible === undefined || submitting} onClick={previewSignup}>核对信息并报名</Button>
+                      </Space> : <Button className="bits-primary-button" disabled={!canSignup} onClick={openSignup}>{signupButtonText}</Button>}</>}
                   </>
                 )}
               </div>
-              {user?.userId && signed && (
+              {user?.userId && signed && !squad && (
                 <SignupIdPhoto
                   key={user.userId}
                   userId={user.userId}
@@ -332,8 +372,16 @@ export default function SignupDetailPage() {
           <Form.Item name="isRanking" label="参与排名" valuePropName="checked"><Switch /></Form.Item>
         </Form>
       </Modal>
-      <Modal title="报名信息预览" open={previewOpen} onCancel={() => setPreviewOpen(false)} onOk={confirmSignup} confirmLoading={submitting} okText="确认提交">
-        {previewData && (
+      <Modal title={squad ? '确认校队报名' : '报名信息预览'} open={previewOpen} onCancel={() => setPreviewOpen(false)} onOk={confirmSignup} confirmLoading={submitting} okText="确认提交">
+        {squad && previewData ? <Space direction="vertical" size={12} style={{width:'100%'}}>
+          <strong>{data.name}</strong>
+          <Descriptions bordered size="small" column={1}>
+            <Descriptions.Item label="姓名">{asText(previewMembers(previewData)[0]?.realName)}</Descriptions.Item>
+            {nowcoder && <Descriptions.Item label="牛客 UID">{uid.trim()}</Descriptions.Item>}
+          </Descriptions>
+          <Alert showIcon type="info" message="请确认已阅读赛事详情并遵守比赛纪律。" description={nowcoder ? '本次提交仅登记校队报名，牛客平台的报名及缴费以官方确认为准。' : undefined} />
+        </Space> :
+        previewData && (
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
             <Descriptions bordered size="small" column={1}>
               <Descriptions.Item label="报名类型">{signupTypeText(previewData.signupType)}</Descriptions.Item>

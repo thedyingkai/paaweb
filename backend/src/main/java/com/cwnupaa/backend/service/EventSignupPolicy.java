@@ -11,6 +11,16 @@ import java.time.LocalDateTime;
 /** Call under the event row lock; pending applications do not reserve approved places. */
 @Service
 public class EventSignupPolicy {
+    public static final String SQUAD_ONLY = "仅限任期内的 ACM 校队队长和队员本人报名";
+
+    public static boolean isSquad(Event event) {
+        return "squad".equals(event.getSignupMode());
+    }
+
+    public static boolean isNowcoder(Event event) {
+        return isSquad(event) && "NOWCODER".equals(event.getType());
+    }
+
     private final SignupPersonalMapper personal;
     private final SignupTeamMapper teams;
 

@@ -582,6 +582,7 @@ public class SchoolSignupAdminController {
 
         Event event = eventMapper.selectById(eventId);
         if (event == null) return Result.error("赛事不存在");
+        if (EventSignupPolicy.isSquad(event)) return Result.error(403, "校队自报名单由赛事管理员管理");
 
         List<EventSignupVO> all = new ArrayList<>();
         if (event.getIsTeam() == 0) {
@@ -633,6 +634,7 @@ public class SchoolSignupAdminController {
         Event event = eventMapper.selectForSignupUpdate(eventId);
         if (event == null) return Result.error("赛事不存在");
         if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
+        if (EventSignupPolicy.isSquad(event)) return Result.error(403, EventSignupPolicy.SQUAD_ONLY);
 
         LocalDateTime now = LocalDateTime.now();
         if (now.isBefore(event.getSignupStart())) return Result.error("报名未开始");
@@ -685,6 +687,7 @@ public class SchoolSignupAdminController {
         Event event = eventMapper.selectForSignupUpdate(eventId);
         if (event == null) return Result.error("赛事不存在");
         if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
+        if (EventSignupPolicy.isSquad(event)) return Result.error(403, EventSignupPolicy.SQUAD_ONLY);
         if (signupPolicy.isCancellationClosed(event, LocalDateTime.now()))
             return Result.error("报名已结束，无法取消报名");
         List<Long> signupIds = parseLongList(params.get("signupIds"));
@@ -733,6 +736,7 @@ public class SchoolSignupAdminController {
         Event event = eventMapper.selectForSignupUpdate(eventId);
         if (event == null) return Result.error("赛事不存在");
         if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
+        if (EventSignupPolicy.isSquad(event)) return Result.error(403, EventSignupPolicy.SQUAD_ONLY);
 
         LocalDateTime now = LocalDateTime.now();
         if (now.isBefore(event.getSignupStart())) return Result.error("报名未开始");

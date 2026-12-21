@@ -16,6 +16,7 @@ import com.cwnupaa.backend.service.EmailService;
 import com.cwnupaa.backend.service.EventSignupNotificationService;
 import com.cwnupaa.backend.service.EventSignupPolicy;
 import com.cwnupaa.backend.service.EventRosterService;
+import com.cwnupaa.backend.service.TeamMembershipService;
 import com.cwnupaa.backend.service.SignupTeamIdentityService;
 import com.cwnupaa.backend.service.SignupCredentialService;
 import com.cwnupaa.backend.service.FileAccessPolicy;
@@ -68,6 +69,7 @@ public class EventController {
     private EmailService emailService;
     @Autowired private EventSignupNotificationService signupNotifications;
     @Autowired private EventSignupPolicy signupPolicy;
+    @Autowired private TeamMembershipService membership;
     @Autowired private EventRosterService eventRoster;
     @Autowired private ExternalBoardService externalBoards;
     @Autowired private SignupTeamIdentityService signupTeamIdentity;
@@ -201,6 +203,8 @@ public class EventController {
 
         BeanUtils.copyProperties(dto, event);
         if (event.getSignupMode() == null) event.setSignupMode(oldEventState.getSignupMode());
+        if (EventSignupPolicy.isSquad(event) && !Integer.valueOf(0).equals(event.getIsTeam()))
+            return Result.error("校队成员自报仅支持个人赛");
         if (event.getAdmissionTicketOpen() == null) event.setAdmissionTicketOpen(oldEventState.getAdmissionTicketOpen());
         if (dto.getAdmissionTicketRules() == null) event.setAdmissionTicketRules(oldEventState.getAdmissionTicketRules());
         eventMapper.updateById(event);
@@ -357,6 +361,21 @@ public class EventController {
         return Result.success(vo);
     }
 
+    private String squadSignupError(Event event, Long userId, Map<String, Object> params, LocalDateTime now) {
+        if (!EventSignupPolicy.isSquad(event)) return null;
+        if (!Integer.valueOf(1).equals(event.getStatus()) || !Integer.valueOf(0).equals(event.getIsTeam()))
+            return "当前赛事未开放校队报名";
+        if (!membership.isCurrentMember(userId)) return EventSignupPolicy.SQUAD_ONLY;
+        if (now.isBefore(event.getSignupStart())) return "报名未开始";
+        if (event.getSignupEnd() != null && !now.isBefore(event.getSignupEnd())) return "报名已截止";
+        if (EventSignupPolicy.isNowcoder(event)) {
+            String uid = Objects.toString(params.get("nowcoderUid"), "").strip();
+            if (uid.isEmpty()) return "请填写参赛牛客 UID";
+            if (!uid.matches("[1-9][0-9]{0,19}")) return "牛客 UID 应填写个人主页中的数字";
+        }
+        return null;
+    }
+
     @PostMapping("/signup-preview")
     public Result<MySignupInfoVO> signupPreview(@RequestBody Map<String, Object> params, HttpServletRequest request) {
         Long eventId = Long.valueOf(params.get("eventId").toString());
@@ -372,6 +391,13 @@ public class EventController {
         Event event = eventMapper.selectById(eventId);
         if (event == null) return Result.error("赛事不存在");
         if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
+        String blocked = squadSignupError(event, userId, params, LocalDateTime.now());
+        if (blocked != null) return Result.error(403, blocked);
+        if (EventSignupPolicy.isSquad(event)) {
+            inputType = "official";
+            isRanking = 1;
+            advisor = null;
+        }
 
         MySignupInfoVO vo = new MySignupInfoVO();
         vo.setIsRanking(isRanking);
@@ -492,6 +518,7 @@ public class EventController {
         Long eventId = Long.valueOf(params.get("eventId").toString());
         Event event = eventMapper.selectForSignupUpdate(eventId);
         if (event == null) return Result.error("赛事不存在");
+        if (EventSignupPolicy.isSquad(event)) return Result.error("校队自报赛事不使用参赛证明");
         event.setAdmissionTicketOpen(Boolean.parseBoolean(params.get("open").toString()));
         eventMapper.updateById(event);
         return Result.success(Boolean.TRUE.equals(event.getAdmissionTicketOpen()) ? "已开放参赛证明下载" : "已关闭参赛证明下载");
@@ -533,20 +560,27 @@ public class EventController {
         if (event == null) return Result.error("赛事不存在");
         if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
 
+        boolean squad = EventSignupPolicy.isSquad(event);
+        LocalDateTime now = LocalDateTime.now();
+        String blocked = squadSignupError(event, userId, params, now);
+        if (blocked != null) return Result.error(403, blocked);
         String eventType = event.getType();
 
         Users user = userMapper.selectById(userId);
         if (user == null) return Result.error("用户不存在");
         if (!"normal".equals(user.getAccountStatus())) return Result.error("账号状态异常，无法报名");
-        if (user.getIdPhotoFileId() == null) return Result.error("请先在个人信息页面上传证件照后再报名");
+        if (!squad && user.getIdPhotoFileId() == null) return Result.error("请先在个人信息页面上传证件照后再报名");
 
-        LocalDateTime now = LocalDateTime.now();
         if (now.isBefore(event.getSignupStart())) return Result.error("报名未开始");
         if (event.getSignupEnd() != null && !now.isBefore(event.getSignupEnd())) return Result.error("报名已截止");
 
         if (event.getIsTeam() == 0) {
             String finalPersonalType = null;
-            if ("LANQIAO".equalsIgnoreCase(eventType)) {
+            if (squad) {
+                finalPersonalType = "official";
+                isRanking = 1;
+                advisor = null;
+            } else if ("LANQIAO".equalsIgnoreCase(eventType)) {
                 if (!StringUtils.hasText(inputType)) return Result.error("报名蓝桥杯赛制必须选择参赛组别");
                 if (!LANQIAO_TYPES.contains(inputType)) return Result.error("无效的组别类型");
                 finalPersonalType = inputType;
@@ -577,30 +611,27 @@ public class EventController {
 
             SignupPersonal signup = signupPersonalMapper.selectOne(new QueryWrapper<SignupPersonal>().eq("event_id", eventId).eq("user_id", userId));
 
-            if (signup != null) {
-                if ("approved".equals(signup.getStatus()) || "pending".equals(signup.getStatus()))
-                    return Result.error("已报名");
-                signup.setStatus("pending");
-                if (signup.getSignupTime() == null) signup.setSignupTime(now);
-                signup.setIsRanking(isRanking);
-                signup.setAdvisor(advisor);
-                if (finalPersonalType != null) signup.setType(finalPersonalType);
-                signup.setSignupSource("self");
-                signup.setCreatedByUserId(userId);
-                signupPersonalMapper.updateById(signup);
-            } else {
+            boolean create = signup == null;
+            if (create) {
                 signup = new SignupPersonal();
                 signup.setEventId(eventId);
                 signup.setUserId(userId);
-                signup.setStatus("pending");
-                if (signup.getSignupTime() == null) signup.setSignupTime(now);
-                signup.setIsRanking(isRanking);
-                signup.setAdvisor(advisor);
-                if (finalPersonalType != null) signup.setType(finalPersonalType);
-                signup.setSignupSource("self");
-                signup.setCreatedByUserId(userId);
-                signupPersonalMapper.insert(signup);
+            } else if ("approved".equals(signup.getStatus()) || "pending".equals(signup.getStatus())) {
+                return Result.error("已报名");
             }
+            signup.setStatus(squad ? "approved" : "pending");
+            if (signup.getSignupTime() == null) signup.setSignupTime(now);
+            signup.setIsRanking(isRanking);
+            signup.setAdvisor(advisor);
+            if (finalPersonalType != null) signup.setType(finalPersonalType);
+            signup.setSignupSource("self");
+            signup.setCreatedByUserId(userId);
+            if (EventSignupPolicy.isNowcoder(event)) {
+                signup.setContestAccount(params.get("nowcoderUid").toString().strip());
+            }
+            if (create) signupPersonalMapper.insert(signup);
+            else signupPersonalMapper.updateById(signup);
+            if (squad) return Result.success("校队报名已确认");
             Map<String, String> targets = new HashMap<>();
             targets.put(user.getEmail(), user.getRealName());
             signupNotifications.enqueue(eventId, "personal", signup.getSignupId(), targets, event.getName(), null, "pending", null);
@@ -755,6 +786,7 @@ public class EventController {
         current = SecurityUtils.normalizePage(current);
         size = SecurityUtils.clampPageSize(size);
         if (EventRosterService.isRoster(event)) return Result.success(eventRoster.publicPage(eventId,current,size,keyword,teamType));
+        if (EventSignupPolicy.isSquad(event)) return Result.error(403, "校队报名名单不对外公示");
         Page<EventSignupVO> resultPage = new Page<>(current, size);
         List<EventSignupVO> voList = new ArrayList<>();
         Map<EventSignupVO, Long> organizationUsers = new LinkedHashMap<>();
@@ -932,6 +964,8 @@ public class EventController {
 
         Event event = eventMapper.selectForSignupUpdate(eventId);
         if (event == null) return Result.error("赛事不存在");
+        if (EventSignupPolicy.isSquad(event) && ("approved".equals(status) || "pending".equals(status)))
+            return Result.error(403, EventSignupPolicy.SQUAD_ONLY);
         if ("cancelled".equals(status) && signupPolicy.isCancellationClosed(event, LocalDateTime.now()))
             return Result.error("报名已结束，无法取消报名");
 
@@ -1019,6 +1053,7 @@ public class EventController {
         Event event = eventMapper.selectForSignupUpdate(eventId);
         if (event == null) return Result.error("赛事不存在");
         if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
+        if (EventSignupPolicy.isSquad(event)) return Result.error(403, EventSignupPolicy.SQUAD_ONLY);
 
         // Run exactly the real import path, including member replacements and DB
         // constraints. The preview transaction (including its outbox) never commits.
@@ -1225,7 +1260,8 @@ public class EventController {
     }
 
     private Result<String> validateEventDTO(EventDTO dto) {
-        if (dto != null && dto.getSignupMode() != null && !List.of("open","roster").contains(dto.getSignupMode())) return Result.error("无效的报名方式");
+        if (dto != null && dto.getSignupMode() != null && !List.of("open","roster","squad").contains(dto.getSignupMode())) return Result.error("无效的报名方式");
+        if (dto != null && "squad".equals(dto.getSignupMode()) && !Integer.valueOf(0).equals(dto.getIsTeam())) return Result.error("校队成员自报仅支持个人赛");
         if (dto != null && "roster".equals(dto.getSignupMode()) && !Integer.valueOf(0).equals(dto.getIsTeam())) return Result.error("固定名单仅支持个人赛");
 
         if (dto == null) return Result.error("参数不能为空");
@@ -1272,6 +1308,7 @@ public class EventController {
         boolean preview = Boolean.parseBoolean(String.valueOf(params.getOrDefault("preview", false)));
         Event event = eventMapper.selectForSignupUpdate(eventId);
         if (event == null) return Result.error("赛事不存在");
+        if (EventSignupPolicy.isSquad(event)) return Result.error(403, "校队自报赛事不接受导入比赛凭证");
         String[] lines = content.split("\\r?\\n");
         int success = 0;
         int fail = 0;
@@ -1442,7 +1479,7 @@ public class EventController {
             headerList.add("是否排名");
             headerList.add("报名时间");
             headerList.add("状态");
-            headerList.add("比赛账号");
+            headerList.add(EventSignupPolicy.isNowcoder(event) ? "牛客 UID" : "比赛账号");
             headerList.add("比赛密码");
             headerList.add("座位号");
             Row headerRow = sheet.createRow(0);

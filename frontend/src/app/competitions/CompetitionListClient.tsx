@@ -84,7 +84,7 @@ export default function CompetitionListClient() {
         </div>
         <Button type="primary" href="/join-team">{windowState(window, now) === 'open' ? '查看条件并申请' : '查看申请条件'}</Button>
       </aside>)}
-      <ArchivedResultLinks query={query} />
+      <ArchivedResultLinks query={query} compact />
       <div className={styles.toolbar}>
         <h2>比赛列表</h2>
         <Input aria-label="搜索比赛" prefix={<SearchOutlined />} allowClear placeholder="搜索比赛名称" value={query} onChange={event => setQuery(event.target.value)} />
@@ -93,16 +93,16 @@ export default function CompetitionListClient() {
       {eventError && <Alert type="error" showIcon message="比赛列表加载失败，请重试" action={<Button onClick={() => setReload(value => value + 1)}>重新加载</Button>} />}
       <div className={styles.events}>
         {visible.map(event => {
-          const status = eventStatus(event, now), fixed = event.signupMode === 'roster';
+          const status = eventStatus(event, now), fixed = event.signupMode === 'roster', squad = event.signupMode === 'squad';
           return <article className={styles.event} key={event.eventId}>
             <div className={styles.eventHeading}>
               <h2><Link href={`/contest/signup/${event.eventId}`}>{event.name}</Link></h2><Tag color={status.color}>{status.text}</Tag>
             </div>
-            <Space wrap size={[8, 8]}><Tag>{event.isTeam ? '团队赛' : '个人赛'}</Tag><span className={styles.count}>{fixed ? `确定参赛名单 ${event.signupCount || 0} 人` : `报名人数：${eventSignupCount(event.signupCount, event.maxSignup)}`}</span></Space>
+            <Space wrap size={[8, 8]}>{squad && <Tag color="blue">仅限现役校队成员</Tag>}<Tag>{event.isTeam ? '团队赛' : '个人赛'}</Tag><span className={styles.count}>{fixed ? `确定参赛名单 ${event.signupCount || 0} 人` : `报名人数：${eventSignupCount(event.signupCount, event.maxSignup)}`}</span></Space>
             <p className={styles.schedule}><CalendarOutlined /> 比赛时间：<strong>{eventTime(event.eventStart).format('YYYY-MM-DD HH:mm')} 至 {eventTime(event.eventEnd).format('YYYY-MM-DD') === eventTime(event.eventStart).format('YYYY-MM-DD') ? eventTime(event.eventEnd).format('HH:mm') : eventTime(event.eventEnd).format('YYYY-MM-DD HH:mm')}</strong></p>
             <div className={styles.eventBottom}>
               <p>{fixed ? '按确定名单参赛，无需重新报名。登录后可查看本人参赛信息。' : `报名时间：${eventSignupPeriod(event.signupStart, event.signupEnd)}`}</p>
-              <Space wrap><Button type="primary" href={`/contest/signup/${event.eventId}`}>查看比赛详情</Button><Button href={`/contest/signup/${event.eventId}/list`}>参赛名单</Button></Space>
+              <Space wrap><Button type="primary" href={`/contest/signup/${event.eventId}`}>{squad && status.key === 'registering' ? '查看详情并报名' : '查看比赛详情'}</Button>{!squad && <Button href={`/contest/signup/${event.eventId}/list`}>参赛名单</Button>}</Space>
             </div>
           </article>;
         })}

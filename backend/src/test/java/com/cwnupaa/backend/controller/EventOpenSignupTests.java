@@ -4,6 +4,7 @@ import com.cwnupaa.backend.dto.EventDTO;
 import com.cwnupaa.backend.entity.*;
 import com.cwnupaa.backend.mapper.*;
 import com.cwnupaa.backend.service.EventSignupPolicy;
+import com.cwnupaa.backend.service.TeamMembershipService;
 import com.cwnupaa.backend.vo.UserProfileVO;
 import com.cwnupaa.backend.common.Result;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +35,60 @@ class EventOpenSignupTests {
         request=new MockHttpServletRequest();var snapshot=new UserProfileVO();snapshot.setUserId(6L);request.setAttribute("user",snapshot);
     }
     Map<String,Object> form() { return Map.of("eventId",9,"teamType","official","isRanking",1); }
+    private TeamMembershipService squadEvent() {
+        event.setSignupMode("squad");
+        event.setType("NOWCODER");
+        event.setSignupEnd(event.getSignupStart().plusDays(14));
+        return dep("membership");
+    }
+    @Test void squadRequiresCurrentMembershipEvenAfterSuccessfulPreview() {
+        var members = squadEvent();
+        when(members.isCurrentMember(6L)).thenReturn(true, false);
+        assertThat(controller.signupPreview(Map.of("eventId",9,"nowcoderUid","123456"), request).getCode()).isEqualTo(200);
+        assertThat(controller.signup(Map.of("eventId",9,"userId",42), request).getCode()).isEqualTo(403);
+        assertThat(controller.signupPreview(form(), request).getCode()).isEqualTo(403);
+        verifyNoInteractions((SignupPersonalMapper)dep("signupPersonalMapper"));
+    }
+    @Test void rosteredMemberCanConfirmOnlineWithoutPhotoOrProxyOrManualReview() {
+        when(squadEvent().isCurrentMember(6L)).thenReturn(true);
+        user.setIdPhotoFileId(null);
+        assertThat(controller.signup(Map.of("eventId",9,"userId",42,"nowcoderUid"," 123456 ","teamType","star","isRanking",0),request).getCode()).isEqualTo(200);
+        var saved=ArgumentCaptor.forClass(SignupPersonal.class);
+        SignupPersonalMapper signups=dep("signupPersonalMapper");
+        verify(signups).insert(saved.capture());
+        assertThat(saved.getValue().getUserId()).isEqualTo(6L);
+        assertThat(saved.getValue().getStatus()).isEqualTo("approved");
+        assertThat(saved.getValue().getType()).isEqualTo("official");
+        assertThat(saved.getValue().getContestAccount()).isEqualTo("123456");
+        verifyNoInteractions((Object)dep("signupNotifications"));
+    }
+    @Test void squadBlocksBulkRegistrationReactivationAndPublicRoster() {
+        squadEvent();
+        assertThat(controller.batchImport(Map.of("eventId",9,"content","row")).getCode()).isEqualTo(403);
+        assertThat(controller.batchUpdateStatus(Map.of("eventId",9,"signupIds",java.util.List.of(7),"status","approved")).getCode()).isEqualTo(403);
+        assertThat(controller.publicSignups(9L,1,20,null,null).getCode()).isEqualTo(403);
+        verifyNoInteractions((SignupPersonalMapper)dep("signupPersonalMapper"));
+    }
+    @Test void squadChecksWindowAndUidOnBothPreviewAndWrite() {
+        when(squadEvent().isCurrentMember(6L)).thenReturn(true);
+        assertThat(controller.signupPreview(form(),request).getMsg()).contains("请填写参赛牛客 UID");
+        assertThat(controller.signup(form(),request).getMsg()).contains("请填写参赛牛客 UID");
+        for (String value : java.util.List.of("", "  ", "0", "-1", "12 34", "123456789012345678901")) {
+            var data = Map.<String,Object>of("eventId",9,"nowcoderUid",value);
+            assertThat(controller.signupPreview(data,request).getMsg()).contains("UID");
+            assertThat(controller.signup(data,request).getMsg()).contains("UID");
+        }
+        var invalid = Map.<String,Object>of("eventId",9,"nowcoderUid","abc");
+        assertThat(controller.signupPreview(invalid,request).getMsg()).contains("UID");
+        assertThat(controller.signup(invalid,request).getMsg()).contains("UID");
+        event.setSignupStart(LocalDateTime.now().plusMinutes(1));
+        assertThat(controller.signup(form(),request).getMsg()).contains("未开始");
+        event.setSignupStart(LocalDateTime.now().minusDays(14));
+        event.setSignupEnd(event.getSignupStart().plusDays(14));
+        assertThat(controller.signupPreview(form(),request).getMsg()).contains("截止");
+        assertThat(controller.signup(form(),request).getMsg()).contains("截止");
+        verifyNoInteractions((SignupPersonalMapper)dep("signupPersonalMapper"));
+    }
     @Test void fixedRosterRejectsSelfSubmissionPreviewCancellationAndLegacyImport() {
         event.setSignupMode("roster");
         assertThat(controller.signup(form(),request).getCode()).isEqualTo(403);

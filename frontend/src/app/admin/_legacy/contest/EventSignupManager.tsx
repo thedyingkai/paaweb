@@ -351,7 +351,7 @@ const EventSignupManager: React.FC = () => {
             render: (v: number) => v === 0 ? <Tag>否</Tag> : <Tag color="green">是</Tag> 
         },
         { 
-            title: '比赛账号', 
+            title: eventInfo.type === 'NOWCODER' ? '牛客 UID' : '比赛账号',
             dataIndex: 'contestAccount', 
             width: 140,
             render: (t:any) => t ? <Text copyable style={{fontSize: 13}}>{t}</Text> : <span style={{color:'#ccc'}}>-</span> 
@@ -385,7 +385,7 @@ const EventSignupManager: React.FC = () => {
             width: 140,
             render: (_: any, record: any) => (
                 <Space size="small">
-                    {record.status !== 'approved' && (
+                    {eventInfo.signupMode !== 'squad' && record.status !== 'approved' && (
                         <Popconfirm title="通过？" onConfirm={() => handleBatchUpdate('approved', [record.signupId])}>
                             <Button type="link" size="small" icon={<CheckCircleOutlined />} style={{color: '#52c41a'}}>通过</Button>
                         </Popconfirm>
@@ -412,6 +412,7 @@ const EventSignupManager: React.FC = () => {
                     <Space>
                         <Button onClick={() => {fetchEventInfo(); fetchSignups(1,10)}} icon={<ReloadOutlined />}>刷新</Button>
                         
+                        {eventInfo.signupMode !== 'squad' && <>
                         <Button icon={<ImportOutlined />} onClick={() => setIsCredImportOpen(true)}>导入参赛证明信息</Button>
                         <Button onClick={openRuleModal}>参赛选手须知</Button>
                         <Popconfirm
@@ -424,8 +425,9 @@ const EventSignupManager: React.FC = () => {
                             </Button>
                         </Popconfirm>
                         
+                        </>}
                         <Button icon={<FileExcelOutlined />} onClick={handleExport} loading={exportLoading}>导出Excel</Button>
-                        <Button icon={<UploadOutlined />} onClick={() => setIsImportOpen(true)}>批量报名</Button>
+                        {eventInfo.signupMode !== 'squad' && <Button icon={<UploadOutlined />} onClick={() => setIsImportOpen(true)}>批量报名</Button>}
                     </Space>
                 </div>
                 
@@ -478,7 +480,7 @@ const EventSignupManager: React.FC = () => {
                                 <Radio.Button value="detail">按成员</Radio.Button>
                             </Radio.Group>
                         )}
-                        <Button type="primary" ghost disabled={selectedRowKeys.length === 0} onClick={() => handleBatchUpdate('approved')}>批量通过</Button>
+                        {eventInfo.signupMode !== 'squad' && <Button type="primary" ghost disabled={selectedRowKeys.length === 0} onClick={() => handleBatchUpdate('approved')}>批量通过</Button>}
                         
                         <Button danger disabled={selectedRowKeys.length === 0} onClick={() => handleBatchUpdate('rejected')}>批量拒绝</Button>
                     </Space>
