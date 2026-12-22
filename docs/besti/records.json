@@ -185,7 +185,7 @@
     "notes": "",
     "awardBasis": "CPCFinder 明确标注奖项（与可用 XCPCIO 奖牌线交叉核对）",
     "title": "第十二届中国大学生程序设计竞赛（乐山） · 银牌",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/48",
     "sortOrder": 0,
     "totalTeams": 347,
     "totalOfficialTeams": 299,
@@ -194,7 +194,8 @@
     "contestAward": "银牌",
     "awardLevel": "国家级",
     "awardGrade": "二等奖",
-    "equivalentContestAward": ""
+    "equivalentContestAward": "",
+    "medalUrl": "/api/file/image/60"
   },
   {
     "uid": "4adeafb12b36db0188d5",
@@ -237,7 +238,7 @@
     "notes": "",
     "awardBasis": "CPCFinder 明确标注奖项（与可用 XCPCIO 奖牌线交叉核对）",
     "title": "第 51 届 ICPC 国际大学生程序设计竞赛区域赛西安站 - 正式赛 · 铜牌",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/50",
     "sortOrder": 1,
     "totalTeams": 418,
     "totalOfficialTeams": 402,
@@ -246,7 +247,8 @@
     "contestAward": "铜牌",
     "awardLevel": "国家级",
     "awardGrade": "三等奖",
-    "equivalentContestAward": ""
+    "equivalentContestAward": "",
+    "medalUrl": "/api/file/image/61"
   },
   {
     "uid": "a964f5ab0e948f19a31f",
@@ -292,7 +294,8 @@
     "contestAward": "银牌",
     "awardLevel": "省部级",
     "awardGrade": "二等奖",
-    "equivalentContestAward": ""
+    "equivalentContestAward": "",
+    "medalUrl": "/api/file/image/62"
   },
   {
     "uid": "1b7cf83a0b6b2b3d9a0c",
@@ -338,7 +341,8 @@
     "contestAward": "银牌",
     "awardLevel": "省部级",
     "awardGrade": "二等奖",
-    "equivalentContestAward": ""
+    "equivalentContestAward": "",
+    "medalUrl": "/api/file/image/63"
   },
   {
     "uid": "ecaf24ec434f07f59afc",
@@ -384,7 +388,8 @@
     "contestAward": "银牌",
     "awardLevel": "省部级",
     "awardGrade": "二等奖",
-    "equivalentContestAward": ""
+    "equivalentContestAward": "",
+    "medalUrl": "/api/file/image/64"
   },
   {
     "uid": "39357933f49fe178fa09",
@@ -422,7 +427,7 @@
     "notes": "",
     "awardBasis": "XCPCIO 原始提交重放与明确奖牌线",
     "title": "2026 年 ICPC 国际大学生程序设计竞赛全国邀请赛（深圳） · 银牌",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/54",
     "sortOrder": 5,
     "totalTeams": 326,
     "totalOfficialTeams": 276,
@@ -430,7 +435,8 @@
     "contestAward": "银牌",
     "awardLevel": "省部级",
     "awardGrade": "二等奖",
-    "equivalentContestAward": ""
+    "equivalentContestAward": "",
+    "medalUrl": "/api/file/image/65"
   },
   {
     "uid": "51f81e3d86876f1d566e",
@@ -473,7 +479,7 @@
     "notes": "",
     "awardBasis": "CPCFinder 明确标注奖项（与可用 XCPCIO 奖牌线交叉核对）",
     "title": "「华为杯」第 50 届 ICPC 国际大学生程序设计竞赛区域赛上海站 · 铜牌",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/55",
     "sortOrder": 6,
     "totalTeams": 356,
     "totalOfficialTeams": 331,
@@ -482,7 +488,8 @@
     "contestAward": "铜牌",
     "awardLevel": "国家级",
     "awardGrade": "三等奖",
-    "equivalentContestAward": ""
+    "equivalentContestAward": "",
+    "medalUrl": "/api/file/image/66"
   },
   {
     "uid": "4ca8b929f5a30abced9a",
@@ -566,7 +573,7 @@
     },
     "notes": "",
     "title": "「华为杯」第 51 届 ICPC 国际大学生程序设计竞赛区域赛武汉站",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/49",
     "sortOrder": 8,
     "totalTeams": 438,
     "totalOfficialTeams": 369,
@@ -1262,7 +1269,7 @@
     },
     "notes": "",
     "title": "第 11 届 CCPC 中国大学生程序设计竞赛济南站 · 优胜奖",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/56",
     "sortOrder": 24,
     "totalTeams": 320,
     "totalOfficialTeams": 260,
@@ -1314,7 +1321,7 @@
     },
     "notes": "",
     "title": "第 11 届 CCPC 中国大学生程序设计竞赛济南站",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/56",
     "sortOrder": 25,
     "totalTeams": 320,
     "totalOfficialTeams": 260,
@@ -1369,7 +1376,7 @@
     },
     "notes": "",
     "title": "「华为杯」第 50 届 ICPC 国际大学生程序设计竞赛区域赛武汉站",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/57",
     "sortOrder": 26,
     "totalTeams": 520,
     "totalOfficialTeams": 446,
@@ -1424,7 +1431,7 @@
     },
     "notes": "",
     "title": "「华为杯」第 50 届 ICPC 国际大学生程序设计竞赛区域赛武汉站 · 优胜奖",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/57",
     "sortOrder": 27,
     "totalTeams": 520,
     "totalOfficialTeams": 446,
@@ -1829,7 +1836,7 @@
     },
     "notes": "",
     "title": "2025 CCPC 全国邀请赛（南昌）暨第二届江西省赛 - 正式赛",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/58",
     "sortOrder": 37,
     "totalTeams": 270,
     "totalOfficialTeams": 259,
@@ -2105,7 +2112,7 @@
     },
     "notes": "",
     "title": "2025 年 CCPC 全国邀请赛（东北）暨第十九届 CCPC 东北地区大学生程序设计竞赛 - 正式赛 · 优胜奖",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/59",
     "sortOrder": 44,
     "totalTeams": 397,
     "totalOfficialTeams": 386,
@@ -2147,7 +2154,7 @@
     },
     "notes": " 不同来源的名次有差异，主表优先展示 XCPCRating 整理值；可对照各榜单。",
     "title": "2025 年 CCPC 全国邀请赛（东北）暨第十九届 CCPC 东北地区大学生程序设计竞赛 - 正式赛 · 优胜奖",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/59",
     "sortOrder": 45,
     "totalTeams": 397,
     "totalOfficialTeams": 386,
@@ -2193,7 +2200,7 @@
     },
     "notes": "",
     "title": "2025 年 CCPC 全国邀请赛（东北）暨第十九届 CCPC 东北地区大学生程序设计竞赛 - 正式赛 · 优胜奖",
-    "imageUrl": "",
+    "imageUrl": "/api/file/image/59",
     "sortOrder": 46,
     "totalTeams": 397,
     "totalOfficialTeams": 386,

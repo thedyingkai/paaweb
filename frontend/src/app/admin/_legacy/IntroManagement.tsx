@@ -28,6 +28,7 @@ const debounce = <F extends (...args: any[]) => void>(func: F, wait: number) => 
 interface ImageItem {
     uid: string;
     imageUrl: string;
+    medalUrl?: string;
     linkUrl?: string;
     title?: string;
     theme?: 'light' | 'dark';
@@ -242,14 +243,13 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
         if (failures.length) message.error(failures.join('；'));
     };
 
-    const getUploadProps = (index: number): UploadProps => ({
+    const getUploadProps = (index: number, field: 'imageUrl' | 'medalUrl' = 'imageUrl'): UploadProps => ({
         name: 'file',
         action: '/api/file/upload',
         data: { uploaderId: user?.userId },
         showUploadList: false,
         beforeUpload: (file) => {
-            const isLt50M = file.size / 1024 / 1024 < 50;
-            if (!isLt50M) {
+            if (file.size > 5 * 1024 * 1024) {
                 message.error('图片大小不能超过 5MB!');
                 return Upload.LIST_IGNORE;
             }
@@ -260,7 +260,8 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
                 if (info.file.response && info.file.response.code === 200) {
                     const fileId = info.file.response.data;
                     const imgUrl = `/api/file/image/${fileId}`;
-                    updateImageItem(index, 'imageUrl', imgUrl);
+                    const uid = imageItems[index].uid;
+                    setImageItems(items => items.map(item => item.uid === uid ? { ...item, [field]: imgUrl } : item));
                     message.success('图片上传成功');
                 } else {
                     message.error('服务器返回错误');
@@ -903,8 +904,8 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
                     <div style={{ marginBottom: 16, color: '#666' }}>
                         <Text type="secondary">
                             {category === 'showcase_bg'
-                                ? '提示：请上传首屏背景比赛/外出合照图片。多张图片将在首屏自动淡入淡出轮播展示。'
-                                : '提示：请上传获奖证书或奖杯照片。图片将以网格形式展示，标题将显示在图片下方。'
+                                ? '首页轮播适合使用清晰的横向赛场全景。'
+                                : '可分别上传赛场照片和奖牌照片。没有合适的现场照时，只上传奖牌即可。'
                             }
                         </Text>
                     </div>
@@ -919,14 +920,23 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
                                         <div style={{ width: 240, flexShrink: 0 }}>
                                             <div style={{ height: 120, background: '#eee', borderRadius: 4, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 8, border: '1px solid #d9d9d9' }}>
                                                 {item.imageUrl ? (
-                                                    <img src={item.imageUrl} alt="preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                                    <img src={item.imageUrl} alt="图片预览" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
                                                 ) : (
                                                     <PictureOutlined style={{ fontSize: 32, color: '#ccc' }} />
                                                 )}
                                             </div>
                                             <Upload {...getUploadProps(index)}>
-                                                <Button icon={<UploadOutlined />} block>上传图片</Button>
+                                                <Button icon={<UploadOutlined />} block>{category === 'honors' ? '上传现场照' : '上传图片'}</Button>
                                             </Upload>
+                                            {category === 'honors' && (
+                                                <Space style={{ marginTop: 8 }}>
+                                                    {item.medalUrl && <img src={item.medalUrl} alt="奖牌预览" style={{ width: 42, height: 54, objectFit: 'contain' }} />}
+                                                    <Upload {...getUploadProps(index, 'medalUrl')}>
+                                                        <Button icon={<UploadOutlined />}>{item.medalUrl ? '更换奖牌' : '上传奖牌'}</Button>
+                                                    </Upload>
+                                                    {item.medalUrl && <Button type="text" aria-label="移除奖牌照片" icon={<DeleteOutlined />} onClick={() => updateImageItem(index, 'medalUrl', '')} />}
+                                                </Space>
+                                            )}
                                         </div>
 
                                         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 12 }}>

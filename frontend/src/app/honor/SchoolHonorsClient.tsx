@@ -23,10 +23,11 @@ import {
 import axios from "axios";
 import Link from "next/link";
 import SiteHeader from "../components/SiteHeader";
+import HonorPhotos, { type HonorPhotoData } from "../components/HonorPhotos";
 import { awardLevels, awardGrades } from "@/lib/besti-members";
 import { eventFamilies, isOfficialAward, isStarAward, pointsOnly } from "@/lib/awardCounts";
 type Source = { name: string; url: string };
-type Honor = {
+type Honor = HonorPhotoData & {
   uid: string;
   title: string;
   event?: string;
@@ -56,7 +57,6 @@ type Honor = {
   equivalentAwardBasis?: string;
   solved?: number;
   penalty?: number;
-  imageUrl?: string;
   notes?: string;
   sources?: Source[];
 };
@@ -368,13 +368,7 @@ export default function SchoolHonorsClient() {
                         ))}
                       </Space>
                     </p>
-                    {r.imageUrl && (
-                      <img
-                        src={r.imageUrl}
-                        alt={r.title}
-                        style={{ maxWidth: 500, width: "100%" }}
-                      />
-                    )}
+                    <HonorPhotos item={r} mode="detail" />
                   </div>
                 ),
               }}
@@ -388,7 +382,7 @@ export default function SchoolHonorsClient() {
                       <div style={{ marginTop: 6 }}>
                         <Tag>{r.family || "校队荣誉"}</Tag>
                         {r.tier && <Tag>{tierNames[r.tier] || r.tier}</Tag>}
-
+                        <HonorPhotos item={r} mode="links" />
                       </div>
                     </div>
                   ),
