@@ -1,0 +1,118 @@
+.wall {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  color: #142e4c;
+}
+.wall :is(h2, h3, h4, p) {
+  margin: 0;
+  line-height: 1.4;
+}
+.heading, .heading a, .wall h3, .result, .stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.heading {
+  justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #cbddea;
+}
+.heading h2 { font-size: 32px; font-weight: 800; }
+.heading a { font-size: 15px; color: #1466c1; }
+.heading a:hover { color: #004995; }
+.wall h3 {
+  margin: 24px 0 12px;
+  font-size: 20px;
+}
+.wall h3 > span { color: #1875d1; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(12px, 1.6vw, 22px);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  background: rgba(255,255,255,.92);
+  border: 1px solid #d9e7f4;
+  box-shadow: 0 5px 18px rgba(33,79,129,.055);
+}
+.cover {
+  height: clamp(150px, 23svh, 220px);
+  position: relative;
+}
+.placeholder {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 52px;
+  color: #ffdcac;
+  background: radial-gradient(circle at 50% 60%, #285685, #122f4f);
+}
+.placeholder span {
+  padding: .45em;
+  border-radius: 50%;
+  border: 1px solid #ffdcac66;
+  background: #ffffff0d;
+}
+.content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  flex: 1;
+  padding: 16px 18px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.result { justify-content: space-between; }
+.result h4 { font-size: 17px; }
+.medal {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 600;
+  border-radius: 6px;
+  background: #edf4ff;
+  color: #335786;
+}
+.medal[data-award="金牌"] { background: #fff3c9; color: #885600; }
+.medal[data-award="银牌"] { background: #e8eef6; color: #465d7b; }
+.medal[data-award="铜牌"] { background: #ffecdc; color: #994619; }
+.content p { font-size: 14px; color: #405870; }
+.stats {
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #576f88;
+  font-variant-numeric: tabular-nums;
+}
+.ratio { font-size: 15px; color: #125eb7; }
+@media (min-width: 1130px), (max-width: 768px) {
+  .best .card { flex-direction: row; }
+  .best .cover { width: 31%; height: auto; }
+  .best .content { padding: 14px; }
+}
+@media (max-width: 1129px) {
+  .content { padding: 12px; }
+  .result h4 { font-size: 16px; }
+}
+@media (max-width: 768px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .heading h2 { font-size: 24px; }
+  .heading a { font-size: 14px; }
+  .wall h3 { font-size: 18px; margin-top: 18px; }
+  .card { flex-direction: row; border-radius: 12px; }
+  .cover, .best .cover { width: clamp(96px, 30vw, 170px); height: auto; }
+  .placeholder { font-size: 34px; }
+  .content, .best .content { gap: 5px; padding: 12px 10px; }
+  .medal { padding: 2px 6px; font-size: 12px; }
+  .result { gap: 4px; }
+  .result h4 { font-size: 15px; }
+  .content p { font-size: 13px; }
+  .stats { gap: 3px 9px; font-size: 12px; }
+}

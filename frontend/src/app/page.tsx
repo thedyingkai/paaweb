@@ -1,5 +1,6 @@
 import ShowcaseClient from './ShowcaseClient';
-import type { CarouselItem, EventItem, HonorItem, NoticeItem, TrainingItem } from './ShowcaseClient';
+import type { HonorItem } from '@/lib/honor-highlights';
+import type { CarouselItem, EventItem, NoticeItem, TrainingItem } from './ShowcaseClient';
 import type { MemberAppointment } from '@/lib/member-cards';
 
 export const dynamic = 'force-dynamic';

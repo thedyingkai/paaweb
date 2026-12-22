@@ -1,5 +1,5 @@
 "use client";
-import { isOfficialAward, pointsOnly } from '@/lib/awardCounts';
+import type { HonorItem } from '@/lib/honor-highlights';
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { Card, Row, Col, Typography, Button, Empty, Tag } from 'antd';
 import { 
@@ -8,7 +8,6 @@ import {
     ArrowRightOutlined, 
     ArrowDownOutlined, 
     UserOutlined, 
-    DoubleRightOutlined,
     GlobalOutlined,
     NotificationOutlined,
     BookOutlined,
@@ -20,7 +19,7 @@ import {
 import axios from 'axios';
 import dayjs from 'dayjs';
 import SiteHeader from './components/SiteHeader';
-import HonorPhotos, { type HonorPhotoData } from './components/HonorPhotos';
+import HomeHonors from './components/HomeHonors';
 import { TeamLogo } from './components/TeamBrand';
 import { memberRoles, memberRoleKey } from '@/lib/besti-members';
 import { buildMemberCards, type MemberAppointment } from '@/lib/member-cards';
@@ -36,16 +35,7 @@ export interface CarouselItem {
     linkUrl: string;
     title?: string;
     theme?: 'light' | 'dark';
-}
-
-export interface HonorItem extends HonorPhotoData {
-    official?: boolean | null;
-    award?: string;
-    contestAward?: string;
-    awardLevel?: string;
-    awardGrade?: string;
-    team?: string;
-    sources?: {name: string; url: string}[];
+    focusY?: number;
 }
 
 export interface NoticeItem {
@@ -179,8 +169,6 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     const [carouselList, setCarouselList] = useState<CarouselItem[]>(initialBgs || []);
     const [currentBgIndex, setCurrentBgIndex] = useState(0);
     const [honorsList, setHonorsList] = useState<HonorItem[]>(initialHonors || []);
-    const highlights = honorsList.filter(item => isOfficialAward(item) ||
-        (item.imageUrl && item.official !== false && !pointsOnly(item.contestAward || item.award))).slice(0, 3);
     const [noticeList, setNoticeList] = useState<NoticeItem[]>(initialNotices || []);
     const [newsList, setNewsList] = useState<NoticeItem[]>(initialNews || []);
     const [publicityList, setPublicityList] = useState<NoticeItem[]>(initialPublicity || []);
@@ -228,18 +216,8 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
         const honorsRequest = axios.get('/api/intro/honors').then(res => {
             if (res.data.code === 200 && res.data.data) {
                 try {
-                    const parsed: { uid: string; imageUrl: string; title?: string; academicYear?: string; sortOrder?: number }[] = JSON.parse(res.data.data.content);
-                    if (Array.isArray(parsed) && parsed.length > 0) {
-                        // Find latest academic year
-                        const years = [...new Set(parsed.map(h => h.academicYear).filter(Boolean) as string[])].sort((a, b) => b.localeCompare(a));
-                        const latestYear = years[0];
-                        // Filter to latest year (or all if none tagged), then sort by sortOrder asc
-                        const filtered = latestYear
-                            ? parsed.filter(h => h.academicYear === latestYear)
-                            : parsed;
-                        const sorted = [...filtered].sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999));
-                        setHonorsList(sorted);
-                    }
+                    const parsed: HonorItem[] = JSON.parse(res.data.data.content);
+                    if (Array.isArray(parsed)) setHonorsList(parsed);
                 } catch (e) {
                     console.error("荣誉墙解析失败", e);
                 }
@@ -597,6 +575,16 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                     padding: 72px 20px 20px 20px;
                 }
 
+                .showcase-section.showcase-honors-section {
+                    height: auto;
+                    overflow: visible;
+                }
+                @media (min-width: 769px) {
+                    .showcase-honors-section {
+                        min-height: 100svh;
+                        padding-block: 96px 30px;
+                    }
+                }
                 .showcase-schedule-grid {
                     display: grid;
                     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -792,6 +780,23 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                     transform: scale(1.05);
                 }
 
+                .bg-slider-image.team-slide {
+                    transform: none;
+                    background-repeat: no-repeat;
+                }
+                @media (min-width: 769px) {
+                    .bg-slider-image.team-slide {
+                        top: 70px;
+                        height: calc(100% - 70px);
+                    }
+                }
+                @media (min-width: 769px) and (max-aspect-ratio: 5/4) {
+                    .bg-slider-image.team-slide {
+                        background-size: contain;
+                        background-position: center !important;
+                    }
+                }
+
                 /* Gear rotating animations */
                 @keyframes rotate-cw {
                     0% { transform: rotate(0deg); }
@@ -905,8 +910,14 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                         carouselList.map((item, idx) => (
                             <div
                                 key={idx}
-                                className={`bg-slider-image ${idx === currentBgIndex - 1 ? 'active' : ''}`}
-                                style={{ backgroundImage: `url(${item.imageUrl})` }}
+                                role="img"
+                                aria-label={`校队比赛照片 ${idx + 1}`}
+                                aria-hidden={idx !== currentBgIndex - 1}
+                                className={`bg-slider-image team-slide ${idx === currentBgIndex - 1 ? 'active' : ''}`}
+                                style={{
+                                    backgroundImage: `url(${item.imageUrl})`,
+                                    backgroundPosition: `center ${item.focusY ?? 50}%`,
+                                }}
                             />
                         ))
                     ) : (
@@ -1083,54 +1094,8 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                 </section>
 
                 {/* Section 2: Association Honors */}
-                <section ref={setSectionRef(1)} data-showcase-section="1" className={`showcase-section ${visibleSections.has(1) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
-                    <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%' }}>
-                        <div style={{ textAlign: 'center', marginBottom: 32 }} className="reveal-item">
-                            <Title level={2} className="showcase-font-title" style={{ fontSize: '32px', fontWeight: 800, letterSpacing: 2 }}>荣誉墙</Title>
-                            <div style={{ width: 48, height: 4, background: '#1890ff', margin: '12px auto 0', borderRadius: 2 }} />
-                        </div>
-
-                        {highlights.length === 0 ? (
-                            <div className="reveal-item reveal-delay-1">
-                                <Empty description="暂无荣誉记录，可在管理后台发布" />
-                            </div>
-                        ) : (
-                            <Row gutter={[24, 24]} className="reveal-item reveal-delay-1" justify="center">
-                                {highlights.map((item, idx) => (
-                                    <Col xs={24} md={8} key={idx}>
-                                        <Card
-                                            hoverable
-                                            cover={
-                                                <div style={{ height: 200, overflow: 'hidden', position: 'relative' }}>
-                                                    {item.imageUrl || item.medalUrl ? <HonorPhotos item={item} mode="cover" /> : <div style={{height:'100%',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:14,background:'linear-gradient(135deg,#123c6a,#397797)',color:'white'}}><TrophyOutlined style={{fontSize:58}}/><span style={{fontSize:26,fontWeight:700}}>{item.contestAward || item.award || (item.awardLevel && item.awardGrade ? item.awardLevel + item.awardGrade : '')}</span>{(item.contestAward || item.award) && item.awardLevel && item.awardGrade && <span>学校认定：{item.awardLevel}{item.awardGrade}</span>}</div>}
-                                                </div>
-                                            }
-                                            style={{ borderRadius: 12, overflow: 'hidden', border: 'none', background: 'rgba(255,255,255,0.7)', backdropFilter: 'blur(8px)', boxShadow: '0 4px 20px rgba(0,0,0,0.03)' }}
-                                            bodyStyle={{ padding: 20 }}
-                                        >
-                                            <Card.Meta 
-                                                title={<span style={{ fontSize: 16, fontWeight: 700, color: '#262626', whiteSpace: 'normal', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', minHeight: 48 }}>{item.title}</span>} 
-                                                description={<span style={{ fontSize: 13, color: '#65758b' }}>{item.team || '校队历年竞赛成绩与获奖记录'}</span>}
-                                            />
-                                        </Card>
-                                    </Col>
-                                ))}
-                            </Row>
-                        )}
-                        
-                        <div style={{ textAlign: 'center', marginTop: 32 }} className="reveal-item reveal-delay-2">
-                            <Link href="/honor">
-                                <Button 
-                                    type="dashed" 
-                                    shape="round" 
-                                    icon={<DoubleRightOutlined />} 
-                                    style={{ padding: '0 24px', height: 40, background: 'rgba(255,255,255,0.5)', borderColor: '#d9d9d9' }}
-                                >
-                                    查看全部荣誉
-                                </Button>
-                            </Link>
-                        </div>
-                    </div>
+                <section ref={setSectionRef(1)} data-showcase-section="1" className={`showcase-section showcase-honors-section ${visibleSections.has(1) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
+                    <HomeHonors records={honorsList} />
                 </section>
 
                 {/* Section 3: Association News */}
