@@ -1,14 +1,14 @@
 {
   "name": "BESTI ACM 校队 Logo",
-  "selectedAt": "2026-11-11",
-  "design": "北京电子科技学院校徽外圈、中英文校名、ICPC 三色图形与 BESTI ACM 文字",
-  "sourceFile": "BESTI_ACM_校徽外圈_ICPC版_v1.png",
-  "sha256": "781b53bd30e8b816a0a2584918ca885771cf78399a7e5340d73e5f0948ddf9d8",
-  "width": 1254,
-  "height": 1254,
-  "publicUrl": "/brand/besti-acm-logo-v1.png",
+  "selectedAt": "2026-12-22",
+  "design": "中英文校名双环、红色气球、蓝黄弧线与 ACM 字样",
+  "sourceFile": "codex-clipboard-fccbec17-40fe-474a-85ac-f47c3f1184e9.png",
+  "sha256": "dc47679862c8e9372f8c33bd46ed18e57c919bf847a1447b38007116f50acba0",
+  "width": 895,
+  "height": 895,
+  "publicUrl": "/brand/besti-acm-logo-v2.png",
   "copies": [
-    "frontend/public/brand/besti-acm-logo-v1.png",
+    "frontend/public/brand/besti-acm-logo-v2.png",
     "backend/src/main/resources/images/logo.png",
     "backend/src/main/resources/qqbot/logo.png"
   ],

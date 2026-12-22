@@ -16,7 +16,7 @@ import java.util.Map;
 
 @Service
 public class EmailService {
-    private static final String LOGO_URL = com.cwnupaa.backend.utils.DeploymentUrls.site() + "/brand/besti-acm-logo-v1.png";
+    private static final String LOGO_URL = com.cwnupaa.backend.utils.DeploymentUrls.site() + "/brand/besti-acm-logo-v2.png";
 
     @Autowired
     private JavaMailSender defaultMailSender;

@@ -2,7 +2,7 @@
 
 本目录用于 `https://bestiacm.thedyingkai.cn`，安装目录为 `/opt/paaweb`，Compose 项目名为 `paaweb-school`。公网 Nginx 终止 TLS，应用网关只映射到 `127.0.0.1:3403`。数据库、文件卷和网络独立创建。
 
-平台定位为北京电子科技学院 ACM 校队，使用用户选定的“校徽外圈 + ICPC 图形 + BESTI ACM”队标。队标原图保存为 `frontend/public/brand/besti-acm-logo-v1.png`，页面通过同一个品牌组件展示。保留上游软件的 LICENSE 和第三方声明。
+平台定位为北京电子科技学院 ACM 校队。r35 起使用校队于 2026 年 12 月 22 日提供的气球队标。原图保存在 `frontend/public/brand/besti-acm-logo-v2.png`，页面通过同一个品牌组件展示。旧队标链接和 `/favicon.ico` 跳转至新图。邮件、参赛证明和机器人卡片同步使用新图，保留独立的赛事标志。保留上游软件的 LICENSE 和第三方声明。
 
 ## 构建
 

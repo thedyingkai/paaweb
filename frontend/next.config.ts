@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { TEAM_LOGO_SRC } from './src/lib/besti-brand';
 
 const nextConfig: NextConfig = {
   output: "standalone",
@@ -35,9 +36,9 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
-      ...['/besti-acm-mark.svg', '/besti-acm-wordmark.svg', '/paa-mark.svg', '/paa-logo.svg', '/icon.svg', '/favicon.ico'].map((source) => ({
+      ...['/brand/besti-acm-logo-v1.png', '/besti-acm-mark.svg', '/besti-acm-wordmark.svg', '/paa-mark.svg', '/paa-logo.svg', '/icon.svg', '/favicon.ico'].map((source) => ({
         source,
-        destination: '/brand/besti-acm-logo-v1.png',
+        destination: TEAM_LOGO_SRC,
         permanent: true,
       })),
       {
