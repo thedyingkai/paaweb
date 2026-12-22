@@ -71,11 +71,13 @@ export default async function Page() {
     const initialPublicity = getRecords(publicityRes);
     const initialTrainings = getList(trainingRes).slice(0, 4) as unknown as TrainingItem[];
     const initialEvents = getList(eventRes).slice(0, 4) as unknown as EventItem[];
+    const bestHonorIds = (process.env.HOME_BEST_HONOR_IDS || '').split(',').map(id => id.trim()).filter(Boolean);
 
     return (
         <ShowcaseClient 
             initialBgs={initialBgs}
             initialHonors={initialHonors}
+            bestHonorIds={bestHonorIds}
             initialNotices={initialNotices}
             initialNews={initialNews}
             initialPublicity={initialPublicity}

@@ -11,9 +11,10 @@ export type HonorPhotoData = {
   medalUrl?: string;
 };
 
-export default function HonorPhotos({ item, mode }: {
+export default function HonorPhotos({ item, mode, medalFirst = false }: {
   item: HonorPhotoData;
   mode: "cover" | "links" | "detail";
+  medalFirst?: boolean;
 }) {
   const [current, setCurrent] = useState<number | null>(null);
   const photos = [
@@ -21,6 +22,7 @@ export default function HonorPhotos({ item, mode }: {
     ...(item.medalUrl && item.medalUrl !== item.imageUrl ? [{ src: item.medalUrl, label: "奖牌" }] : []),
   ].map(p => ({ ...p, alt: [item.title, p.label].filter(Boolean).join(" · ") }));
   if (!photos.length) return null;
+  if (medalFirst && photos.length === 2) photos.reverse();
   const first = photos[0];
   return (
     <div className={styles[mode]}>
@@ -31,7 +33,7 @@ export default function HonorPhotos({ item, mode }: {
         </button>
       )}
       {photos.map((photo, index) => {
-        if (mode === "cover" && !index) return null;
+        if (mode === "cover" && (!index || medalFirst)) return null;
         return (
           <button key={photo.src} type="button" className={styles.open} aria-label={`查看${photo.label}，${item.title || "比赛"}`} onClick={() => setCurrent(index)}>
             {mode === "detail"

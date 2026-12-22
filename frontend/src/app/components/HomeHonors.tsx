@@ -5,14 +5,14 @@ import { honorEventName, honorHighlights, rankRatio, type HonorItem } from '@/li
 import HonorPhotos from './HonorPhotos';
 import styles from './HomeHonors.module.css';
 
-function HonorCard({ item, showRatio }: { item: HonorItem; showRatio: boolean }) {
+function HonorCard({ item, best }: { item: HonorItem; best: boolean }) {
   const award = item.contestAward || item.award || item.awardGrade;
   const ratio = rankRatio(item);
   return (
     <article className={styles.card}>
       <div className={styles.cover}>
         {item.imageUrl || item.medalUrl
-          ? <HonorPhotos item={item} mode="cover" />
+          ? <HonorPhotos item={item} mode="cover" medalFirst={best} />
           : <span className={styles.placeholder} aria-hidden="true"><TrophyOutlined /></span>}
       </div>
       <div className={styles.content}>
@@ -27,14 +27,14 @@ function HonorCard({ item, showRatio }: { item: HonorItem; showRatio: boolean })
             <span title="正式排名 / 正式队伍数">排名 {item.officialRank} / {item.totalOfficialTeams}</span>
           )}
         </div>
-        {showRatio && ratio !== null && <strong className={styles.ratio}>前 {(ratio * 100).toFixed(2)}%</strong>}
+        {best && ratio !== null && <strong className={styles.ratio}>前 {(ratio * 100).toFixed(2)}%</strong>}
       </div>
     </article>
   );
 }
 
-export default function HomeHonors({ records }: { records: HonorItem[] }) {
-  const { recent, best } = useMemo(() => honorHighlights(records), [records]);
+export default function HomeHonors({ records, bestIds }: { records: HonorItem[]; bestIds: string[] }) {
+  const { recent, best } = useMemo(() => honorHighlights(records, bestIds), [records, bestIds]);
   const groups = [
     { title: '最近获奖', icon: <CalendarOutlined />, items: recent, best: false },
     { title: '最佳成绩', icon: <TrophyOutlined />, items: best, best: true },
@@ -50,7 +50,7 @@ export default function HomeHonors({ records }: { records: HonorItem[] }) {
           <h3>{group.icon}{group.title}</h3>
           <div className={`${styles.grid} ${group.best ? styles.best : ''}`}>
             {group.items.map(item => (
-              <HonorCard key={item.uid || item.title} item={item} showRatio={group.best} />
+              <HonorCard key={item.uid || item.title} item={item} best={group.best} />
             ))}
           </div>
         </section>

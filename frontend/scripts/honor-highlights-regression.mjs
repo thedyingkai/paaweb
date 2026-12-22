@@ -27,6 +27,23 @@ assert.deepEqual(honorHighlights([records[0]]), { recent: [records[0]], best: [r
 const tie = [result('a', '2025-01-01', '银牌', 2, 10), result('b', '2026-01-01', '银牌', 4, 20)];
 assert.deepEqual(ids(honorHighlights(tie).best), ['b', 'a']);
 const invitational = { family: 'ICPC', tier: 'invitational' };
+const group = [
+  { ...result('shanghai', '2025-11-23', '铜牌', 121, 331), family: 'ICPC', tier: 'regional' },
+  { ...result('other', '2026-05-02', '银牌', 76, 354), ...invitational },
+  { ...result('shenyang', '2026-07-29', '银牌', 30, 281), ...invitational },
+  { ...result('leshan', '2026-11-08', '银牌', 84, 299), family: 'CCPC', tier: 'regional' },
+  ...records.slice(-3),
+];
+const curated = ['leshan', 'shenyang', 'shanghai'];
+assert.deepEqual(ids(honorHighlights(group).best), ['leshan', 'shenyang', 'other']);
+assert.deepEqual(ids(honorHighlights(group, curated).best), curated);
+assert.deepEqual(ids(honorHighlights(group, curated).recent), ['leshan', 'shenyang', 'other']);
+assert.deepEqual(ids(honorHighlights(group, ['missing', 'star', 'points', 'shanghai']).best),
+  ['shanghai', 'leshan', 'shenyang']);
+assert.deepEqual(ids(honorHighlights([
+  { ...group[2], tier: undefined, awardLevel: '省部级' },
+  { ...group[3], tier: undefined, awardLevel: '国家级' },
+]).best), ['leshan', 'shenyang']);
 assert.equal(honorEventName({ ...invitational, event: '全国邀请赛（沈阳）' }), 'ICPC 沈阳邀请赛');
 assert.equal(honorEventName({ ...invitational, event: '邀请赛西安站 - 正式赛' }), 'ICPC 西安邀请赛');
 assert.equal(honorEventName({ family: 'CCPC', tier: 'regional', location: '乐山' }), 'CCPC 乐山区域赛');

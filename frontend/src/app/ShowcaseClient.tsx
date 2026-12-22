@@ -73,6 +73,7 @@ export interface TrainingItem {
 interface ShowcaseProps {
     initialBgs: CarouselItem[];
     initialHonors: HonorItem[];
+    bestHonorIds: string[];
     initialNotices: NoticeItem[];
     initialNews: NoticeItem[];
     initialPublicity: NoticeItem[];
@@ -146,6 +147,7 @@ const sortEvents = (items: EventItem[]) => {
 const ShowcaseHome: React.FC<ShowcaseProps> = ({
     initialBgs,
     initialHonors,
+    bestHonorIds,
     initialNotices,
     initialNews,
     initialPublicity,
@@ -1095,7 +1097,7 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
 
                 {/* Section 2: Association Honors */}
                 <section ref={setSectionRef(1)} data-showcase-section="1" className={`showcase-section showcase-honors-section ${visibleSections.has(1) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
-                    <HomeHonors records={honorsList} />
+                    <HomeHonors records={honorsList} bestIds={bestHonorIds} />
                 </section>
 
                 {/* Section 3: Association News */}

@@ -15,10 +15,12 @@ services:
     mem_limit: 1024m
     logging: *bounded_logs
   frontend:
-    image: paaweb-school-frontend:20261222-besti-r37
+    image: paaweb-school-frontend:20261222-besti-r38
     mem_limit: 768m
     environment:
       NODE_OPTIONS: --max-old-space-size=384
+      # 首页最佳成绩按战绩 UID 排列，依次为 2026 乐山、2026 沈阳、2025 上海。
+      HOME_BEST_HONOR_IDS: "c67ea87ca3a9436c81d9,a964f5ab0e948f19a31f,51f81e3d86876f1d566e"
     logging: *bounded_logs
   gateway:
     image: nginx@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea
