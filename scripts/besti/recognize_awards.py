@@ -28,10 +28,18 @@ for r in records:
     r['title'] = r['event'] + (f' · {r["contestAward"]}' if r.get('contestAward') else '')
 
 meta['recognitionSource'] = policy['source']
-meta['recognizedAwards'] = dict(collections.Counter(r['awardLevel'] + r['awardGrade'] for r in records if r.get('awardLevel')))
-meta['recognizedEquivalents'] = dict(collections.Counter(r['equivalentAwardLevel'] + r['equivalentAwardGrade'] for r in records if r.get('equivalentAwardLevel')))
-meta['recognizedAwardCount'] = sum(bool(r.get('awardGrade')) for r in records)
-meta['recognizedEquivalentCount'] = sum(bool(r.get('equivalentAwardGrade')) for r in records)
+# Keep the grade for scoring and historical ownership checks, including starred results.
+for prefix, result, key, total, starred in [
+    ('award', 'contestAward', 'recognizedAwards', 'recognizedAwardCount', False),
+    ('equivalentAward', 'equivalentContestAward', 'recognizedEquivalents', 'recognizedEquivalentCount', True),
+]:
+    counts = collections.Counter(
+        r[prefix + 'Level'] + r[prefix + 'Grade'] for r in records
+        if (r.get('official') is False) == starred and r.get(prefix + 'Grade')
+        and r.get(result) != policy['honorableAward']
+    )
+    meta[key] = dict(counts)
+    meta[total] = sum(counts.values())
 for name, data in [('records.json', records), ('metadata.json', meta)]:
     (out / name).write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n', encoding='utf-8')
 print(json.dumps({k:meta[k] for k in ['recognizedAwards','recognizedEquivalents']},ensure_ascii=False))

@@ -24,6 +24,7 @@ import axios from "axios";
 import Link from "next/link";
 import SiteHeader from "../components/SiteHeader";
 import { awardLevels, awardGrades } from "@/lib/besti-members";
+import { eventFamilies, isOfficialAward, isStarAward, pointsOnly } from "@/lib/awardCounts";
 type Source = { name: string; url: string };
 type Honor = {
   uid: string;
@@ -65,7 +66,7 @@ type Meta = {
   recordCount?: number;
   eventCount?: number;
 };
-const awardName = (r: Honor) => r.awardLevel && r.awardGrade ? r.awardLevel + r.awardGrade : r.award || '';
+const awardName = (r: Honor) => !isOfficialAward(r) ? '' : r.awardLevel && r.awardGrade ? r.awardLevel + r.awardGrade : r.award || '';
 const contestName = (r: Honor) => r.contestAward || r.award || '';
 const equivalentContestName = (r: Honor) => r.equivalentContestAward || r.equivalentAward || '';
 const awardColor = (name: string) => name === '金牌' ? 'gold' : name === '银牌' ? 'blue' : name === '铜牌' ? 'orange' : 'default';
@@ -108,6 +109,9 @@ export default function SchoolHonorsClient() {
         .reverse(),
     [records],
   );
+  const families = useMemo(() => eventFamilies(records), [records]);
+  const officialAwards = useMemo(() => records.filter(isOfficialAward), [records]);
+  const starAwards = useMemo(() => records.filter(isStarAward), [records]);
   const filtered = useMemo(
     () =>
       records
@@ -115,7 +119,7 @@ export default function SchoolHonorsClient() {
           (r) =>
             (year === "all" || r.academicYear === year) &&
             (family === "all" || r.family === family) &&
-            (mode === "all" || (mode === "awards" && !!awardName(r)) || (mode === "equivalent" && !!equivalentContestName(r))) &&
+            (mode === "all" || (mode === "awards" && isOfficialAward(r)) || (mode === "equivalent" && isStarAward(r))) &&
             (keyword.trim() === "" ||
               [r.event, r.title, r.team, contestName(r), equivalentContestName(r), awardName(r), ...(r.members || [])]
                 .join(" ")
@@ -138,9 +142,10 @@ export default function SchoolHonorsClient() {
       "赛事阶段",
       "队伍",
       "队员",
-      "赛事奖项",
+      "赛事结果",
       "学校认定奖项",
-      "打星等效赛事奖项",
+      "打星等效结果",
+      "统计口径",
       "正式参赛",
       "总排名",
       "正式排名",
@@ -162,6 +167,8 @@ export default function SchoolHonorsClient() {
       contestName(r),
       awardName(r),
       equivalentContestName(r),
+      isOfficialAward(r) ? "正式获奖" : isStarAward(r) ? "打星等效获奖" :
+        pointsOnly(contestName(r) || equivalentContestName(r)) ? "仅计积分" : "参赛记录",
       r.official === true
         ? "正式"
         : r.official === false
@@ -213,8 +220,8 @@ export default function SchoolHonorsClient() {
         <div style={{ maxWidth: 1500, margin: "0 auto" }}>
           <Row gutter={[16, 16]}>
             {[
-              { label: '正式获奖（队次）', value: records.filter(r => awardName(r)).length },
-              { label: '打星等效获奖（队次）', value: records.filter(r => equivalentContestName(r)).length },
+              { label: '正式获奖（队次）', value: officialAwards.length },
+              { label: '打星等效获奖（队次）', value: starAwards.length },
               { label: '收录比赛', value: meta.eventCount || 0 },
               { label: '参赛记录（队次）', value: records.length },
             ].map(item => <Col xs={12} md={6} key={item.label}><Card><Statistic title={item.label} value={item.value} /></Card></Col>)}
@@ -225,13 +232,13 @@ export default function SchoolHonorsClient() {
               columns={[
                 { title: '级别', dataIndex: 'level', width: 100 },
                 ...awardGrades.map(grade => ({ title: grade, key: grade, render: (_: unknown, row: { level: string }) => {
-                  const official = records.filter(r => r.official !== false && r.awardLevel === row.level && r.awardGrade === grade).length;
-                  const stars = records.filter(r => r.official === false && r.equivalentAwardLevel === row.level && r.equivalentAwardGrade === grade).length;
+                  const official = officialAwards.filter(r => r.awardLevel === row.level && r.awardGrade === grade).length;
+                  const stars = starAwards.filter(r => r.equivalentAwardLevel === row.level && r.equivalentAwardGrade === grade).length;
                   return <span><strong>{official}</strong><span style={{ color: stars ? '#1677ff' : '#94a3b8' }}>（+{stars}）</span></span>;
                 } })),
               ]}
             />
-            <p style={{ margin: '14px 0 0', color: '#64748b' }}>学校认定统计：正式奖项（+打星等效奖项）。ICPC / CCPC 区域赛、总决赛按国家级，邀请赛按省部级；赛事金、银、铜牌分别认定为一、二、三等奖，优胜奖认定为优秀奖。蓝桥杯国赛按省部级，省赛按校级。</p>
+            <p style={{ margin: '14px 0 0', color: '#52677a' }}>括号内为打星等效获奖数。优胜奖仅计个人积分，不计入获奖数。</p>
           </Card>
           <Alert
             style={{ margin: "24px 0" }}
@@ -267,7 +274,7 @@ export default function SchoolHonorsClient() {
                 >
                   XCPCRating
                 </a>
-                。同场同队合并，奖项按队次统计；括号内单列打星队按榜单奖牌线计算的等效奖项，不计入正式获奖数量，归属核验后按等效奖项计入个人积分。排名分母为对应榜单的队伍总数；预选赛不计奖牌。
+                。区域赛和总决赛按国家级、邀请赛按省部级统计，金银铜牌分别对应一二三等奖。打星队按奖牌线单独统计，归属核验后计入个人积分。
                 {meta.updatedAt && ` 整理日期：${meta.updatedAt}。`}
               </>
             }
@@ -305,7 +312,7 @@ export default function SchoolHonorsClient() {
                 style={{ width: 130 }}
                 options={[
                   { value: "all", label: "全部赛事" },
-                  ...["ICPC", "CCPC", "天梯赛", "联盟主办"].map((value) => ({
+                  ...families.map((value) => ({
                     value,
                     label: value,
                   })),
@@ -343,7 +350,7 @@ export default function SchoolHonorsClient() {
                     )}
                     {r.notes && <p>{r.notes}</p>}
                     <p><Link href={`/history-awards?uid=${encodeURIComponent(r.uid)}`}>认领这条战绩，关联到我的个人档案</Link></p>
-                    {(contestName(r) || equivalentContestName(r)) && <p>赛事奖项：{contestName(r) || `打星等效${equivalentContestName(r)}`}。{r.official !== false && awardName(r) && <>学校认定：{awardName(r)}。</>}</p>}
+                    {(contestName(r) || equivalentContestName(r)) && <p>赛事结果：{contestName(r) || `打星等效${equivalentContestName(r)}`}。{awardName(r) && <>学校认定：{awardName(r)}。</>}{pointsOnly(contestName(r) || equivalentContestName(r)) && '仅计个人积分。'}</p>}
                     <p>总队伍数：{r.totalTeams ?? '待核实'}；正式队伍数：{r.totalOfficialTeams ?? '待核实'}。来源：{r.teamCountSource || '待核实'}。</p>
                     {r.equivalentAwardBasis && <p>打星等效名次：{r.equivalentRank}；{r.equivalentAwardBasis}</p>}
                     <p>
@@ -400,7 +407,7 @@ export default function SchoolHonorsClient() {
                   ),
                 },
                 {
-                  title: "赛事奖项 / 身份",
+                  title: "赛事结果 / 身份",
                   render: (_, r) => (
                     <Space orientation="vertical" size={3}>
                       {contestName(r) ? <Tag color={awardColor(contestName(r))}>{contestName(r)}</Tag>
@@ -410,6 +417,7 @@ export default function SchoolHonorsClient() {
                         {equivalentContestName(r) ? <Tag color={awardColor(equivalentContestName(r))}>（等效{equivalentContestName(r)}）</Tag>
                           : <span style={{ fontSize: 12, color: '#64748b' }}>{r.equivalentAwardChecked ? '未达到奖牌线' : '等效奖项待核实'}</span>}
                       </>}
+                      {pointsOnly(contestName(r) || equivalentContestName(r)) && <span style={{ fontSize: 12, color: '#64748b' }}>仅计积分</span>}
                     </Space>
                   ),
                 },

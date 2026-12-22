@@ -12,6 +12,7 @@ import com.cwnupaa.backend.service.FileAccessPolicy;
 import com.cwnupaa.backend.service.CertificateIdentityService;
 import com.cwnupaa.backend.service.HonorShowcaseService;
 import com.cwnupaa.backend.service.HistoricalAwardService;
+import com.cwnupaa.backend.utils.BestiRecordPolicy;
 import com.cwnupaa.backend.utils.SecurityUtils;
 import com.cwnupaa.backend.utils.StudentNumberValidator;
 import com.cwnupaa.backend.vo.CertificateVerifyVO;
@@ -84,7 +85,8 @@ public class CertificateController {
     private List<Map<String,Object>> showcaseRecords(Long userId) {
         return db.queryForList("SELECT r.id,r.title,r.result,r.family,r.contest_stage,r.contest_award,r.team_name,r.start_date,r.source_url,r.is_starred "
                 + "FROM besti_member_record r JOIN users u ON u.user_id=r.user_id "
-                + "WHERE r.user_id=? AND r.kind='award' AND r.status='verified' AND u.account_status='normal' AND "
+                + "WHERE r.user_id=? AND " + BestiRecordPolicy.COUNTED_AWARD_SQL
+                + " AND r.status='verified' AND u.account_status='normal' AND "
                 + HistoricalAwardService.visibleRecordSql("r")
                 + " ORDER BY r.start_date DESC NULLS LAST,r.id DESC", userId);
     }

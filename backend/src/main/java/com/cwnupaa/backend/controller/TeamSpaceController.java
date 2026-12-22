@@ -173,7 +173,10 @@ public class TeamSpaceController {
         var args=new ArrayList<Object>();
         if(userId!=null){where+=" AND r.user_id=?";args.add(userId);}
         var total=db.queryForObject("SELECT count(*) FROM besti_member_record r JOIN users u ON u.user_id=r.user_id WHERE "+where,Long.class,args.toArray());
-        var counts=db.queryForMap("SELECT count(CASE WHEN r.kind='award' AND r.is_starred=false THEN 1 END) AS awards,count(CASE WHEN r.kind='award' AND r.is_starred=true THEN 1 END) AS starred FROM besti_member_record r JOIN users u ON u.user_id=r.user_id WHERE "+where,args.toArray());
+        var counts=db.queryForMap("SELECT count(CASE WHEN r.is_starred=false THEN 1 END) AS awards,"
+            + "count(CASE WHEN r.is_starred=true THEN 1 END) AS starred "
+            + "FROM besti_member_record r JOIN users u ON u.user_id=r.user_id WHERE "
+            + BestiRecordPolicy.COUNTED_AWARD_SQL + " AND " + where,args.toArray());
         args.add((page(page)-1)*50);
         var items=db.queryForList("SELECT r.id,r.user_id,u.user_name AS owner_name,r.kind,r.family,r.title,r.organization,r.result,r.award_level,r.award_grade,r.contest_stage,r.contest_award,r.team_name,r.start_date,r.end_date,r.source_url,r.history_link_id,r.is_starred FROM besti_member_record r JOIN users u ON u.user_id=r.user_id WHERE "+where+" ORDER BY r.start_date DESC NULLS LAST,r.id DESC LIMIT 50 OFFSET ?",args.toArray());
         return Result.success(Map.of("items",displayRecords(items),"positions",officialPositions(userId),"total",total,"awards",counts.get("awards"),"starred",counts.get("starred")));

@@ -4,7 +4,6 @@ import { usePathname } from 'next/navigation';
 import AuthNav from './AuthNav';
 import Link from 'next/link';
 import { Button, Drawer, Dropdown } from 'antd';
-import type { MenuProps } from 'antd';
 import { DownOutlined, MenuOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
 import { readStoredUser } from '@/utils/auth';
@@ -14,6 +13,18 @@ interface SiteHeaderProps {
   transparent?: boolean;
   onBrandClick?: () => void;
 }
+
+type NavItem = { href: string; label: string };
+const teamLinks = [
+  { href: '/intro', label: '校队简介' }, { href: '/member', label: '校队成员' },
+  { href: '/join-team', label: '申请入队' }, { href: '/certificate', label: '证书' },
+];
+const notices = [
+  { href: '/notice', label: '通知' }, { href: '/news', label: '新闻' }, { href: '/publicity', label: '公示' },
+];
+const trainingLinks = [
+  { href: '/training', label: '培训' }, { href: '/tracker', label: '训练记录' }, { href: '/rank', label: '积分排名' },
+];
 
 const SiteHeader = ({ transparent = false, onBrandClick }: SiteHeaderProps) => {
   const pathname = usePathname();
@@ -47,85 +58,28 @@ const SiteHeader = ({ transparent = false, onBrandClick }: SiteHeaderProps) => {
     }
   };
 
-  const getLinkStyle = (path: string): React.CSSProperties => {
-    let isActive = false;
-    if (path === '/') {
-      isActive = pathname === '/';
-    } else {
-      isActive = pathname === path || pathname.startsWith(path + '/');
-    }
-
-    if (transparent) {
-      return {
-        color: isActive ? '#ffffff' : 'rgba(255, 255, 255, 0.72)',
-        fontWeight: isActive ? 700 : 500
-      };
-    } else {
-      return {
-        color: isActive ? '#1677ff' : '#486174',
-        fontWeight: isActive ? 700 : 500
-      };
-    }
-  };
-
-  const getParentLinkStyle = (isActive: boolean): React.CSSProperties => {
-    if (transparent) {
-      return {
-        color: isActive ? '#ffffff' : 'rgba(255, 255, 255, 0.72)',
-        fontWeight: isActive ? 700 : 500,
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '4px'
-      };
-    } else {
-      return {
-        color: isActive ? '#1677ff' : '#486174',
-        fontWeight: isActive ? 700 : 500,
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '4px'
-      };
-    }
-  };
-
-  const noticeItems: MenuProps['items'] = [
-    {
-      key: 'notice',
-      label: <Link href="/notice" style={{ display: 'block', padding: '4px 8px' }}>通知</Link>,
-    },
-    {
-      key: 'news',
-      label: <Link href="/news" style={{ display: 'block', padding: '4px 8px' }}>新闻</Link>,
-    },
-    {
-      key: 'publicity',
-      label: <Link href="/publicity" style={{ display: 'block', padding: '4px 8px' }}>公示</Link>,
-    },
-  ];
-
-  const isNoticeActive = pathname.startsWith('/notice') || pathname.startsWith('/news') || pathname.startsWith('/publicity');
-
+  const isActive = (path: string) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'));
+  const navStyle = (active: boolean): React.CSSProperties => ({
+    color: transparent ? (active ? '#fff' : 'rgba(255,255,255,.82)') : (active ? '#1677ff' : '#486174'),
+    fontWeight: active ? 700 : 500,
+  });
+  const group = (label: string, links: NavItem[]) => (
+    <Dropdown trigger={['hover', 'click']} menu={{
+      items: links.map(item => ({ key: item.href, label: <Link href={item.href}>{item.label}</Link> })),
+      selectedKeys: links.filter(item => isActive(item.href)).map(item => item.href),
+    }}>
+      <button type="button" aria-haspopup="menu" className="site-nav-dropdown-trigger" style={navStyle(links.some(item => isActive(item.href)))}>
+        {label} <DownOutlined style={{ fontSize: 10 }} />
+      </button>
+    </Dropdown>
+  );
   const closeMobile = () => setMobileOpen(false);
-
   const mobileLinks = [
-    { href: '/', label: '首页' },
-    ...(isAuthenticated && profileUserId
-      ? [{ href: `/profile/${profileUserId}`, label: '个人主页' }]
-      : []),
-    { href: '/intro', label: '简介' },
-    { href: '/member', label: '成员' },
-    { href: '/notice', label: '通知' },
-    { href: '/news', label: '新闻' },
-    { href: '/publicity', label: '公示' },
-    { href: '/competitions', label: '赛事' },
-    { href: '/team-space', label: '我的参赛档案' },
-    { href: '/join-team', label: '申请加入校队' },
-    { href: '/community', label: '校队交流区' },
-    { href: '/training', label: '培训' },
-    { href: '/certificate', label: '证书' },
-    { href: '/honor', label: '荣誉墙' },
-    { href: '/tracker', label: '训练记录' },
-    { href: '/rank', label: '排名' },
+    { href: '/', label: '首页' }, { href: '/competitions', label: '赛事' },
+    { href: '/honor', label: '荣誉墙' }, { href: '/community', label: '交流区' },
+    ...teamLinks, ...trainingLinks, ...notices,
+    ...(isAuthenticated && profileUserId ? [{ href: '/profile/' + profileUserId, label: '个人主页' }] : []),
+    { href: '/team-space', label: '参赛档案' },
     ...(isAdmin ? [{ href: '/admin', label: '控制面板' }] : []),
   ];
 
@@ -135,28 +89,16 @@ const SiteHeader = ({ transparent = false, onBrandClick }: SiteHeaderProps) => {
         <TeamBrand priority />
       </Link>
       <div className="site-header-right">
-        <nav className="site-nav-links">
-          <Link href="/" style={getLinkStyle('/')}>首页</Link>
-          <Link href="/intro" style={getLinkStyle('/intro')}>简介</Link>
-          <Link href="/member" style={getLinkStyle('/member')}>成员</Link>
-          
-          <Dropdown menu={{ items: noticeItems }} trigger={['hover']}>
-            <span className="site-nav-dropdown-trigger" style={getParentLinkStyle(isNoticeActive)}>
-              公告 <DownOutlined style={{ fontSize: '10px' }} />
-            </span>
-          </Dropdown>
-
-          <Link href="/competitions" style={getLinkStyle('/competitions')}>赛事</Link>
-
-          <Link href="/training" style={getLinkStyle('/training')}>培训</Link>
-          <Link href="/certificate" style={getLinkStyle('/certificate')}>证书</Link>
-          <Link href="/honor" style={getLinkStyle('/honor')}>荣誉墙</Link>
-          <Link href="/community" style={getLinkStyle('/community')}>交流区</Link>
-          <Link href="/tracker" style={getLinkStyle('/tracker')}>训练记录</Link>
-          <Link href="/rank" style={getLinkStyle('/rank')}>排名</Link>
-          {isAdmin && <Link href="/admin" style={getLinkStyle('/admin')}>控制面板</Link>}
+        <nav className="site-nav-links" aria-label="主导航">
+          <Link href="/" style={navStyle(isActive('/'))}>首页</Link>
+          {group('校队', teamLinks)}
+          {group('公告', notices)}
+          <Link href="/competitions" style={navStyle(isActive('/competitions') || isActive('/contest'))}>赛事</Link>
+          {group('训练', trainingLinks)}
+          <Link href="/honor" style={navStyle(isActive('/honor'))}>荣誉墙</Link>
+          <Link href="/community" style={navStyle(isActive('/community'))}>交流区</Link>
         </nav>
-        <AuthNav />
+        <AuthNav isAdmin={isAdmin} />
         <Button
           className="site-mobile-menu-button header-icon-button"
           type="text"
@@ -175,7 +117,7 @@ const SiteHeader = ({ transparent = false, onBrandClick }: SiteHeaderProps) => {
       >
         <nav className="site-mobile-nav">
           {mobileLinks.map((item) => (
-            <Link key={item.href} href={item.href} onClick={closeMobile} className={pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href)) ? 'is-active' : ''}>
+            <Link key={item.href} href={item.href} onClick={closeMobile} className={isActive(item.href) ? 'is-active' : ''}>
               {item.label}
             </Link>
           ))}

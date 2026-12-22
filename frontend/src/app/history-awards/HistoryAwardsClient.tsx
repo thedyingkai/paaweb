@@ -1,4 +1,5 @@
 "use client";
+import { pointsOnly } from '@/lib/awardCounts';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Checkbox, Empty, Form, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
@@ -21,7 +22,9 @@ const stageLabels: Record<string,string> = {...contestStageLabels,preliminary:'�
 const auditLabels: Record<string,string> = {claim:'提交认领',withdraw:'撤回申请',approve:'审核通过',reject:'退回申请',roster_import:'名单登记',identity_verified:'实名后自动关联',identity_changed:'实名信息变化',revoke:'撤销归属'};
 const headers = ['战绩编号','队员序号','比赛名称','队伍名称','榜单姓名','学校','学号','姓名'];
 const title = (h?: Honor) => h?.event || h?.title || '原始战绩暂不可用';
-const badge = (h?: Honor) => h?.official === false
+const badge = (h?: Honor) => pointsOnly(h?.contestAward || h?.equivalentContestAward)
+  ? <Tag>{h?.official === false ? '打星 · 等效优胜奖' : '优胜奖'} · 仅计积分</Tag>
+  : h?.official === false
   ? <Tag color="orange">打星{h.equivalentContestAward ? ` · 等效${h.equivalentContestAward}` : '参赛'}</Tag>
   : <Tag color={h?.contestAward ? 'blue' : 'default'}>{h?.contestAward || '参赛记录'}</Tag>;
 const sourceLinks = (h?: Honor) => <Space wrap>{h?.sources?.map(s => <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">{s.name} ↗</a>)}</Space>;

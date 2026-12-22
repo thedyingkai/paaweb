@@ -17,7 +17,7 @@ interface UserInfo {
   avatarUrl?: string;
 }
 
-const AuthNav = () => {
+const AuthNav = ({ isAdmin = false }: { isAdmin?: boolean }) => {
   const router = useRouter();
   const [user, setUser] = useState<UserInfo | null>(null);
 
@@ -58,12 +58,13 @@ const AuthNav = () => {
 
   const name = user.userName || user.realName || user.userAccount || '用户';
   const items: MenuProps['items'] = [
-    { key: 'team-space', label: '维护我的奖项与职务', onClick: () => router.push('/team-space') },
-    { key: 'community', label: '校队内部交流区', onClick: () => router.push('/community') },
+    ...(isAdmin ? [{ key: 'admin', label: '控制面板', onClick: () => router.push('/admin') }] : []),
+    { key: 'team-space', label: '参赛档案', onClick: () => router.push('/team-space') },
+    { key: 'community', label: '校队交流区', onClick: () => router.push('/community') },
     {
       key: 'profile',
       icon: <UserOutlined />,
-      label: '进入个人主页',
+      label: '个人主页',
       onClick: () => router.push(`/profile/${user.userId || ''}`)
     },
     {
@@ -92,7 +93,7 @@ const AuthNav = () => {
       </Tooltip>
       <NotificationCenter />
       <Dropdown menu={{ items }} trigger={['click']} placement="bottomRight">
-        <button className="auth-user-trigger" type="button">
+        <button className="auth-user-trigger" type="button" aria-label="账户菜单" aria-haspopup="menu">
           <Avatar src={user.avatarUrl} icon={<UserOutlined />} size={34} />
           <span title={name}>{name}</span>
         </button>

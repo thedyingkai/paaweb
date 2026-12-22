@@ -1,5 +1,6 @@
 "use client";
 
+import { pointsOnly } from '@/lib/awardCounts';
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -320,7 +321,7 @@ export default function TeamSpaceClient() {
                     {
                       title: "类型",
                       dataIndex: "kind",
-                      render: (v) => kindNames[v],
+                      render: (v, r) => pointsOnly(r.contest_award) ? "参赛记录" : kindNames[v],
                     },
                     ...(tab === "review"
                       ? [{ title: "申请人", dataIndex: "owner_name" }]
@@ -343,7 +344,7 @@ export default function TeamSpaceClient() {
                     {
                       title: "奖项 / 结果",
                       dataIndex: "result",
-                      render: (v, r) => r.is_starred ? <Tag color="orange">打星{r.contest_award ? ` · 等效${r.contest_award}` : '参赛'}</Tag> : r.contest_award ? <><Tag>{r.contest_award}</Tag><div style={{ color: '#64748b', fontSize: 12 }}>学校认定：{v}</div></> : v || "—",
+                      render: (v, r) => pointsOnly(r.contest_award) ? <Tag>{r.is_starred ? '打星 · 等效优胜奖' : '优胜奖'} · 仅计积分</Tag> : r.is_starred ? <Tag color="orange">打星{r.contest_award ? ` · 等效${r.contest_award}` : '参赛'}</Tag> : r.contest_award ? <><Tag>{r.contest_award}</Tag><div style={{ color: '#64748b', fontSize: 12 }}>学校认定：{v}</div></> : v || "—",
                     },
                     {
                       title: "日期 / 任期",
@@ -530,10 +531,10 @@ export default function TeamSpaceClient() {
                     {isXcpc && <Form.Item name="contestAward" label="赛事奖项" rules={[{ required: true, message: '请选择赛事原始奖项' }]}>
                       <Select options={xcpcAwards.map(value => ({ value, label: value }))} placeholder="金牌、银牌、铜牌或优胜奖" />
                     </Form.Item>}
-                    <Form.Item name="awardLevel" label={isXcpc ? '学校认定级别' : '奖项级别'} rules={[{ required: true, message: '请选择奖项级别' }]}>
+                    <Form.Item name="awardLevel" label={isXcpc ? pointsOnly(contestAward) ? '计分级别' : '学校认定级别' : '奖项级别'} rules={[{ required: true, message: '请选择奖项级别' }]}>
                       <Select disabled={awardStages(family).length > 0} placeholder="选择赛事阶段后自动确定" options={awardLevels.map(value => ({ value, label: value }))} />
                     </Form.Item>
-                    <Form.Item name="awardGrade" label={isXcpc ? '学校认定等次' : '奖项等次'} rules={[{ required: true, message: isXcpc ? '请先选择赛事奖项' : '请选择奖项等次' }]} extra={isXcpc ? '金、银、铜牌分别认定为一、二、三等奖；优胜奖认定为优秀奖。' : undefined}>
+                    <Form.Item name="awardGrade" label={isXcpc ? pointsOnly(contestAward) ? '计分标准' : '学校认定等次' : '奖项等次'} rules={[{ required: true, message: isXcpc ? '请先选择赛事奖项' : '请选择奖项等次' }]} extra={isXcpc ? '金、银、铜牌分别对应一、二、三等奖。优胜奖按优秀奖标准计分，不计获奖。' : undefined}>
                       <Select disabled={isXcpc} options={awardGrades.map(value => ({ value, label: value }))} />
                     </Form.Item>
                   </>
@@ -607,7 +608,7 @@ export default function TeamSpaceClient() {
           }
         >
           <p>
-            {review?.owner_name} · {review?.display_title || review?.title} · {review?.contest_award ? `${review.contest_award}（学校认定：${review.result}）` : review?.result}
+            {review?.owner_name} · {review?.display_title || review?.title} · {pointsOnly(review?.contest_award) ? '优胜奖（仅计积分）' : review?.contest_award ? `${review.contest_award}（学校认定：${review.result}）` : review?.result}
             <br />{[review?.start_date, review?.end_date].filter(Boolean).join(" — ")}
           </p>
           <p style={{ whiteSpace: "pre-wrap" }}>{review?.notes}</p>

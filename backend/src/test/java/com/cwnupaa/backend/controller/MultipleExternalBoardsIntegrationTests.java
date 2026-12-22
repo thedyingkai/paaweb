@@ -54,6 +54,7 @@ class MultipleExternalBoardsIntegrationTests {
             CREATE TABLE event (
               event_id BIGINT PRIMARY KEY, category_id BIGINT, term_id BIGINT, name VARCHAR(200), type VARCHAR(50),
               is_team INTEGER, min_member INTEGER, max_member INTEGER, signup_start TIMESTAMP, signup_end TIMESTAMP,
+              signup_mode VARCHAR(20) DEFAULT 'open',
               event_start TIMESTAMP, event_end TIMESTAMP, status INTEGER, max_signup INTEGER, description TEXT,
               is_external_open BOOLEAN, is_unfrozen BOOLEAN, admission_ticket_open BOOLEAN, admission_ticket_rules TEXT,
               actual_start_time TIMESTAMP, actual_end_time TIMESTAMP, freeze_time TIMESTAMP, medal_config TEXT)

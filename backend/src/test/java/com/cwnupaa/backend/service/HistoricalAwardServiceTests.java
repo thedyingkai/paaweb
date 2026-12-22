@@ -174,6 +174,22 @@ class HistoricalAwardServiceTests {
         var result=(Map<?,?>)controller.publicRecords(2L,1).getData();
         assertThat(result.get("awards")).isEqualTo(1L);assertThat(result.get("starred")).isEqualTo(1L);assertThat(result.get("total")).isEqualTo(3L);
     }
+    @Test void honorableMentionsEarnPointsWithoutChangingEitherMedalCount() throws Exception {
+        source.add(honor("hm",true,"regional","优胜奖","",List.of("张三")));
+        source.add(honor("hm-star",false,"final","","优胜奖",List.of("张三")));
+        db.update("UPDATE sys_intro SET content=? WHERE category='honors'",json.writeValueAsString(source));
+        importRows(List.of(row("hm",1,"20260001","张三"),row("hm-star",1,"20260001","张三"),
+            row("formal",1,"20260001","张三"),row("star",1,"20260001","张三")));
+        var controller=new TeamSpaceController(db,mock(TeamMembershipService.class),mock(ForumImageService.class));
+        var result=(Map<?,?>)controller.publicRecords(2L,1).getData();
+        assertThat(result.get("total")).isEqualTo(4L);
+        assertThat(result.get("awards")).isEqualTo(1L);
+        assertThat(result.get("starred")).isEqualTo(1L);
+        assertThat(new MemberAwardRatingService(db).approvedAwards())
+            .extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(700,550,400,400);
+        db.update("UPDATE besti_member_record SET family='其他',contest_award=NULL WHERE contest_award='优胜奖' AND is_starred=false");
+        assertThat(((Map<?,?>)controller.publicRecords(2L,1).getData()).get("awards")).isEqualTo(2L);
+    }
     @Test void starredInvitationalUsesProvincialPointsAndMigrationRepairsOldRowsIdempotently() throws Exception {
         source.add(honor("star-invite",false,"invitational","","铜牌",List.of("张三")));
         source.add(honor("star-final",false,"final","","优胜奖",List.of("张三")));

@@ -1,4 +1,5 @@
 "use client";
+import { isOfficialAward, pointsOnly } from '@/lib/awardCounts';
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { Card, Row, Col, Typography, Button, Empty, Tag } from 'antd';
 import { 
@@ -37,6 +38,7 @@ export interface CarouselItem {
 }
 
 export interface HonorItem {
+    official?: boolean | null;
     imageUrl: string;
     title?: string;
     award?: string;
@@ -178,6 +180,8 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     const [carouselList, setCarouselList] = useState<CarouselItem[]>(initialBgs || []);
     const [currentBgIndex, setCurrentBgIndex] = useState(0);
     const [honorsList, setHonorsList] = useState<HonorItem[]>(initialHonors || []);
+    const highlights = honorsList.filter(item => isOfficialAward(item) ||
+        (item.imageUrl && item.official !== false && !pointsOnly(item.contestAward || item.award))).slice(0, 3);
     const [noticeList, setNoticeList] = useState<NoticeItem[]>(initialNotices || []);
     const [newsList, setNewsList] = useState<NoticeItem[]>(initialNews || []);
     const [publicityList, setPublicityList] = useState<NoticeItem[]>(initialPublicity || []);
@@ -1087,13 +1091,13 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                             <div style={{ width: 48, height: 4, background: '#1890ff', margin: '12px auto 0', borderRadius: 2 }} />
                         </div>
 
-                        {honorsList.length === 0 ? (
+                        {highlights.length === 0 ? (
                             <div className="reveal-item reveal-delay-1">
                                 <Empty description="暂无荣誉记录，可在管理后台发布" />
                             </div>
                         ) : (
                             <Row gutter={[24, 24]} className="reveal-item reveal-delay-1" justify="center">
-                                {honorsList.filter(item => item.awardGrade || item.award || item.imageUrl).slice(0, 3).map((item, idx) => (
+                                {highlights.map((item, idx) => (
                                     <Col xs={24} md={8} key={idx}>
                                         <Card
                                             hoverable
