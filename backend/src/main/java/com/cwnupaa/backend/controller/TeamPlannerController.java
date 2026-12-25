@@ -26,7 +26,7 @@ public class TeamPlannerController {
     public TeamPlannerController(JdbcTemplate db) { this.db = db; }
 
     static final Set<String> KINDS = Set.of("winter", "summer", "invite", "online", "regional");
-    static final Set<String> STATES = Set.of("applied", "signed", "wildcard", "star", "skip", "attended", "absent");
+    static final Set<String> STATES = Set.of("applied", "quota", "signed", "wildcard", "star", "skip", "attended", "absent");
     static final Set<String> AWARDS = Set.of("", "Au", "Ag", "Cu", "Fe");
     record Person(long id, String name, boolean captain) {}
     record Access(long id, boolean manager, Map<Long, Person> members) {}
@@ -122,11 +122,26 @@ public class TeamPlannerController {
             """,season);
         var events=db.queryForList("""
             SELECT event_id,name FROM event WHERE signup_mode='squad' AND type='NOWCODER' AND is_team=0
-            AND status=1 ORDER BY event_start DESC
-            """);
+            AND status=1 AND EXTRACT(YEAR FROM event_start)=? ORDER BY event_start DESC
+            """,season);
+        var roster=db.queryForList("""
+            SELECT kind,subject_id,team_name,lineup,seat,member_uid,member_name,source_contest,
+                   COALESCE(user_id=?,false) AS mine
+            FROM besti_plan_roster WHERE season=?
+            ORDER BY kind,team_name,subject_id,lineup,seat
+            """,a.id(),season);
+        // Keep both Finals together even if only one has announced dates.
+        var upcoming=db.queryForList("""
+            SELECT season,kind,id FROM besti_plan_round
+            WHERE NOT practice AND COALESCE(ends,starts,
+                CASE WHEN kind='regional' THEN make_date(season+1,8,31) END)>=?
+            ORDER BY season,starts NULLS LAST,id
+            """,BestiRecordPolicy.today());
+        var schedule=Map.of("roster",roster,"upcoming",upcoming,
+            "archiveYears",db.queryForList("SELECT DISTINCT season FROM besti_plan_roster ORDER BY season DESC",Integer.class));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).varyBy("Cookie")
             .body(Result.success(Map.of("me",a.id(),"manager",a.manager(),"people",a.members().values(),
-                "teams",teams,"rounds",rounds,"entries",marks,"signups",signups,"events",events,
+                "teams",teams,"rounds",rounds,"entries",marks,"signups",signups,"events",events,"schedule",schedule,
                 "seasons",db.queryForList("SELECT season FROM besti_plan_team UNION SELECT season FROM besti_plan_round ORDER BY season DESC",Integer.class))));
     }
 
@@ -216,10 +231,12 @@ public class TeamPlannerController {
         check(!r.practice() || "invite".equals(r.kind()),BAD_REQUEST,"此类别不支持 VP 场次");
         String label=text(r.label(),60,true);
         if ("winter".equals(r.kind())) {
+            check((r.starts()==null || r.starts().getYear()==r.season()) &&
+                  (r.ends()==null || r.ends().getYear()==r.season()),BAD_REQUEST,"牛客寒假场次应归入开赛年份对应的赛季");
             check(r.eventId()!=null && !db.queryForList("""
                 SELECT 1 FROM event WHERE event_id=? AND type='NOWCODER' AND is_team=0
-                AND signup_mode='squad' AND status=1
-                """,r.eventId()).isEmpty(),BAD_REQUEST,"请选择已发布的牛客个人报名赛事");
+                AND signup_mode='squad' AND status=1 AND EXTRACT(YEAR FROM event_start)=?
+                """,r.eventId(),r.season()).isEmpty(),BAD_REQUEST,"请选择该赛季对应年份的牛客寒假赛事");
         } else check(r.eventId()==null,BAD_REQUEST,"多人比赛请按队伍登记");
         lockSeason(r.season(),r.kind());
         var old=r.id()==null?null:lock("round",r.id());
@@ -277,7 +294,13 @@ public class TeamPlannerController {
             var t=lock("team",m.teamId());
             editable(a,t);
             check(r.get("season").equals(t.get("season")) && r.get("kind").equals(t.get("kind")),BAD_REQUEST,"队伍与场次不匹配");
-            check(!"absent".equals(state),BAD_REQUEST,"请选择队伍参赛状态");
+            if (vp) {
+                check(clear || "attended".equals(state) || "skip".equals(state),
+                    BAD_REQUEST,"VP 训练只可选择已参加或未参加");
+            } else {
+                check(!"absent".equals(state),BAD_REQUEST,"请选择队伍参赛状态");
+                check(!"quota".equals(state) || "regional".equals(r.get("kind")),BAD_REQUEST,"仅区域赛和总决赛可登记已有名额");
+            }
             check(clear || Set.of("signed","star","attended").contains(state) || m.ranking()==null && award.isEmpty(),
                 BAD_REQUEST,"未参赛时不能登记名次和奖牌");
         }

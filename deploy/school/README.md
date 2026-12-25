@@ -12,15 +12,15 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261226-besti-r42 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261226-besti-r45 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261226-besti-r48 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261226-besti-r48 frontend
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
 
 构建时请核对镜像标签与本目录下的 `docker-compose.override.yml` 一致。同一批发布的前后端版本号可以不同。
 
-## 校队组队与报名（后端 r42，前端 r45）
+## 校队组队与报名（后端 r48，前端 r48）
 
 登录后从「校队 → 组队与报名」或校队交流区进入 `/team-planner`。页面、登记操作和截图读取都使用现役名册和交流区管理权限进行校验。表中队名与人员快照、报名进度、训练截图只存入站内数据库。导入实名数据的脚本和数据文件不要加入公开仓库。
 
@@ -33,6 +33,8 @@ docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_U
 牛客寒假从关联赛事读取个人报名，队员通过原报名页报名或取消。校队队长和管理员可以维护赛季场次、确认出勤。新赛季先发布校队专属的牛客个人赛事，再在寒假页添加场次并选中该赛事。多人页每个赛季和组别独立组队，队长可开放空位并逐场登记。邀请赛和市赛共用队伍，VP 训练单独显示。这里的记录不触发外部报名、积分计算或荣誉墙更新。
 
 赛季筛选优先使用该赛季的组队表。更早的赛季若只有 ICPC、CCPC 历史参赛记录，页面只读展示已有阵容，不据此推断队长或报名状态。「只看我的」按已关联的账号筛选。牛客暑期多校的总排名和单场排名分开存储，多校备注只在对应队伍下展示。VP 截图可点开预览，直达链接为 /team-planner?season=2026&tab=invite&view=vp。
+
+牛客寒假以开赛年份归季，2027 年寒假属于 2027–2028 赛季。2026–2027 赛季的区域赛包括杭州 EC-Final 和 CCPCF。「已有名额」与「已报名」分开登记。未定日期的区域赛在该赛季结束前显示为剩余场次。升级前先执行上面的组队表迁移。迁移保留寒假场次 ID、关联赛事和出勤记录。往届牛客名单保存在 besti_plan_roster 表中，按赛季和用户或队伍去重，同一队伍的阵容变更用 lineup 区分。VP 训练仅登记已参加或未参加，队排和等效奖牌仅适用于已参加的队伍。
 
 回归测试 `TeamPlannerControllerTests` 支持本机临时 PostgreSQL。将 `PLANNER_TEST_PORT` 设为临时实例映射到回环地址的端口，测试会在独立事务中创建测试 schema，执行结束时回滚。
 

@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS besti_plan_entry (
   round_id bigint NOT NULL REFERENCES besti_plan_round(id) ON DELETE RESTRICT,
   team_id bigint REFERENCES besti_plan_team(id) ON DELETE RESTRICT,
   personal_id bigint REFERENCES users(user_id) ON DELETE CASCADE,
-  state varchar(12) NOT NULL CHECK (state IN ('applied','signed','wildcard','star','skip','attended','absent')),
+  state varchar(12) NOT NULL,
   ranking integer CHECK (ranking > 0),
   award varchar(12) NOT NULL DEFAULT '',
   note varchar(240) NOT NULL DEFAULT '',
@@ -55,9 +55,35 @@ CREATE TABLE IF NOT EXISTS besti_plan_entry (
   UNIQUE(round_id,team_id),
   UNIQUE(round_id,personal_id)
 );
--- The first season uses the squad event's real registration list and six sessions.
+-- A berth can be allocated before an official registration is filed.
+ALTER TABLE besti_plan_entry DROP CONSTRAINT IF EXISTS besti_plan_entry_state_check,
+  ADD CONSTRAINT besti_plan_entry_state_check CHECK
+    (state IN ('applied','quota','signed','wildcard','star','skip','attended','absent'));
+-- Read-only names from Nowcoder. A change of roster keeps the same team and
+-- a different lineup number. No applications, points or team roles are created.
+CREATE TABLE IF NOT EXISTS besti_plan_roster (
+  season smallint NOT NULL CHECK (season BETWEEN 2000 AND 2100),
+  kind varchar(12) NOT NULL CHECK (kind IN ('winter','summer')),
+  subject_id bigint NOT NULL CHECK (subject_id > 0),
+  team_name text NOT NULL DEFAULT '',
+  lineup smallint NOT NULL DEFAULT 1 CHECK (lineup > 0),
+  seat smallint NOT NULL CHECK (seat BETWEEN 1 AND 3),
+  member_uid bigint NOT NULL CHECK (member_uid > 0),
+  member_name text NOT NULL CHECK (btrim(member_name) <> ''),
+  source_contest bigint NOT NULL CHECK (source_contest > 0),
+  user_id bigint REFERENCES users(user_id) ON DELETE SET NULL,
+  PRIMARY KEY(season,kind,subject_id,lineup,seat),
+  UNIQUE(season,kind,subject_id,lineup,member_uid),
+  CHECK ((kind='winter' AND subject_id=member_uid AND team_name='' AND seat=1 AND lineup=1)
+       OR (kind='summer' AND team_name<>''))
+);
+-- Keep round ids and any attendance records when correcting the original seed.
+UPDATE besti_plan_round SET season=2027,version=version+1
+WHERE season=2026 AND kind='winter' AND starts IN
+  (DATE '2027-01-27',DATE '2027-01-29',DATE '2027-02-01',
+   DATE '2027-02-03',DATE '2027-02-15',DATE '2027-02-17');
 INSERT INTO besti_plan_round(season,kind,label,starts,event_id,sort_order)
-SELECT 2026,'winter','第 '||s.i||' 场',s.d,e.event_id,s.i
+SELECT 2027,'winter','第 '||s.i||' 场',s.d,e.event_id,s.i
 FROM (VALUES (1,DATE '2027-01-27'),(2,DATE '2027-01-29'),(3,DATE '2027-02-01'),
              (4,DATE '2027-02-03'),(5,DATE '2027-02-15'),(6,DATE '2027-02-17')) s(i,d)
 LEFT JOIN event e ON e.signup_mode='squad' AND e.type='NOWCODER' AND e.is_team=0
@@ -72,4 +98,11 @@ FROM (VALUES (1,DATE '2026-07-17'),(2,DATE '2026-07-22'),(3,DATE '2026-07-24'),
 ON CONFLICT (season,kind,label,practice) DO UPDATE SET starts=EXCLUDED.starts,
  version=besti_plan_round.version+1
  WHERE besti_plan_round.starts IS NULL AND besti_plan_round.version=1;
+-- Both Finals close the preceding regional season. Do not reuse the ICPC dates for CCPC.
+INSERT INTO besti_plan_round(season,kind,label,starts,ends)
+VALUES (2026,'regional','ICPC EC-Final 杭州',DATE '2027-01-26',DATE '2027-01-28')
+ON CONFLICT DO NOTHING;
+INSERT INTO besti_plan_round(season,kind,label)
+VALUES (2026,'regional','CCPCF')
+ON CONFLICT DO NOTHING;
 COMMIT;

@@ -11,6 +11,7 @@ import {
   Image as AntImage,
   Modal,
   Popconfirm,
+  Radio,
   Select,
   Spin,
   Tag,
@@ -30,6 +31,7 @@ import { readStoredUser } from "@/utils/auth";
 import SiteHeader from "../components/SiteHeader";
 import { teamApi, teamError } from "@/lib/besti";
 import { SeasonLineups, useSeasonArchive } from "./SeasonArchive";
+import { CampList, campRosters, type RosterSeat } from "./CampList";
 import "./planner.css";
 
 const categories = {
@@ -88,6 +90,11 @@ type Board = {
   rounds: Round[];
   entries: Mark[];
   seasons: number[];
+  schedule: {
+    roster: RosterSeat[];
+    archiveYears: number[];
+    upcoming: { season: number; kind: Kind; id: number }[];
+  };
   signups: { event_id: number; user_id: number; status: string }[];
   events: { event_id: number; name: string }[];
 };
@@ -104,6 +111,7 @@ type Dialog =
     };
 const states: Record<string, string> = {
   applied: "申请中",
+  quota: "已有名额",
   signed: "已报名",
   wildcard: "申请外卡",
   star: "打星",
@@ -125,6 +133,7 @@ const teamStates = [
   "skip",
   "attended",
 ];
+const regionalStates = ["quota", ...teamStates];
 const ranked = (state: string) =>
   ["signed", "star", "attended"].includes(state);
 const eventUrl = (id: number) => "/contest/signup/" + id;
@@ -139,10 +148,12 @@ const dateText = (r: Round) =>
         : "")
     : "日期待定";
 const seasonLabel = (y: number) => y + " – " + (y + 1) + " 赛季";
-const statusText = (mark: Mark) =>
+const stateLabel = (state: string, vp: boolean) =>
+  vp && state === "skip" ? "未参加" : states[state];
+const statusText = (mark: Mark, vp: boolean) =>
   [
     mark.practice_name,
-    states[mark.state],
+    stateLabel(mark.state, vp),
     mark.ranking ? "第 " + mark.ranking + " 名" : "",
     medals[mark.award],
     mark.note,
@@ -154,8 +165,10 @@ function RegistrationCell({
   row,
   edit,
   open,
+  vp = false,
 }: {
   row?: Mark;
+  vp?: boolean;
   edit: boolean;
   open: () => void;
 }) {
@@ -165,8 +178,8 @@ function RegistrationCell({
         type="button"
         disabled={!edit && !row}
         onClick={open}
-        title={row ? statusText(row) : edit ? "点击登记" : "未登记"}
-        aria-label={row ? statusText(row) : edit ? "登记" : "未登记"}
+        title={row ? statusText(row, vp) : edit ? "点击登记" : "未登记"}
+        aria-label={row ? statusText(row, vp) : edit ? "登记" : "未登记"}
       >
         {row ? (
           <>
@@ -179,7 +192,7 @@ function RegistrationCell({
               }
             >
               {row.state === "star" && "★ "}
-              {medals[row.award] || states[row.state]}
+              {medals[row.award] || stateLabel(row.state, vp)}
               {row.ranking && " #" + row.ranking}
             </span>
             {row.note && <small>{row.note}</small>}
@@ -211,6 +224,7 @@ export default function Planner() {
   const [kind, setKind] = useState<Kind>("winter");
   const [season, setSeason] = useState(2026);
   const [vp, setVp] = useState(false);
+  const [includePast, setIncludePast] = useState(false);
   const [mine, setMine] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [dialog, setDialog] = useState<Dialog>();
@@ -225,18 +239,32 @@ export default function Planner() {
     try {
       const b = await teamApi<Board>("/planner?season=" + season);
       if (key === generation.current) {
-        if (
-          firstLoad.current &&
-          !new URLSearchParams(window.location.search).has("season")
-        ) {
+        if (firstLoad.current) {
+          const params = new URLSearchParams(window.location.search);
+          const hasSeason =
+            Number.isInteger(Number(params.get("season"))) &&
+            Number(params.get("season")) >= 2000 &&
+            Number(params.get("season")) <= 2100;
+          const selected = params.get("tab") as Kind;
+          const hasTab = Object.hasOwn(categories, selected);
+          const next = b.schedule.upcoming.find(
+            (r) =>
+              (!hasSeason || r.season === season) &&
+              (!hasTab || r.kind === selected),
+          );
+          const initial = hasSeason
+            ? season
+            : (next?.season ??
+              b.schedule.upcoming[0]?.season ??
+              b.seasons[0] ??
+              season);
+          if (!hasTab && next) setKind(next.kind);
           firstLoad.current = false;
-          const latest = b.seasons[0];
-          if (latest && latest !== season) {
-            setSeason(latest);
+          if (initial !== season) {
+            setSeason(initial);
             return;
           }
         }
-        firstLoad.current = false;
         setBoard({ ...b, season });
         setError("");
       }
@@ -303,6 +331,7 @@ export default function Planner() {
     setKind(k);
     setVp(practice);
     if (k !== kind || y !== season) {
+      setIncludePast(false);
       setKeyword("");
       setMine(false);
     }
@@ -329,13 +358,35 @@ export default function Planner() {
   const winter = kind === "winter";
   const b = board?.season === season ? board : undefined;
   const newest = b?.seasons[0] ?? 2026;
-  const historic = season < newest && !b?.seasons.includes(season);
+  const pastSeason = season < newest && !b?.seasons.includes(season);
   const previousTeams = archive.rows.filter((t) => t.year === season);
   const summer = kind === "summer";
   const all = b?.rounds.filter((r) => r.kind === kind) || [];
   const hasPractice = kind === "invite" && all.some((r) => r.practice);
   const showPractice = hasPractice && vp;
-  const rounds = all.filter((r) => r.practice === showPractice);
+  const entriesForKind =
+    b?.schedule.roster.filter((r) => r.kind === kind) ?? [];
+  const campArchive =
+    (winter || summer) &&
+    (pastSeason || (!all.length && entriesForKind.length > 0));
+  const historic = pastSeason || campArchive;
+  const pending =
+    b?.schedule.upcoming.filter(
+      (r) => r.season === season && r.kind === kind,
+    ) ?? [];
+  const pendingIds = new Set(pending.map((r) => r.id));
+  const defaultRounds = all.filter((r) => r.practice === showPractice);
+  const hasFinished =
+    kind === "regional" &&
+    pendingIds.size > 0 &&
+    defaultRounds.some((r) => !pendingIds.has(r.id));
+  const rounds =
+    hasFinished && !includePast
+      ? defaultRounds.filter((r) => pendingIds.has(r.id))
+      : defaultRounds;
+  const nextWinter = b?.schedule.upcoming.find(
+    (r) => r.kind === "winter" && r.season > season,
+  );
   const events = [
     ...new Set(
       rounds.map((r) => r.event_id).filter((id): id is number => id !== null),
@@ -349,6 +400,7 @@ export default function Planner() {
   const canEdit = (t: Team) => manager || t.captain === current;
   const query = keyword.toLowerCase().trim();
   const match = (...s: string[]) => s.join(" ").toLowerCase().includes(query);
+  const camps = campRosters(entriesForKind, kind, mine, query);
   const past = previousTeams.filter(
     (t) =>
       t.kind === kind &&
@@ -380,23 +432,23 @@ export default function Planner() {
   const years = [
     ...new Set([
       ...(b?.seasons || []),
+      ...(b?.schedule.archiveYears || []),
       season,
       ...archive.rows.map((t) => t.year).filter((y) => y < newest),
       ...(b?.manager && newest < 2100 ? [newest + 1] : []),
     ]),
   ].sort((a, z) => z - a);
   function changeSeason(y: number) {
-    const available = archive.rows.filter((t) => t.year === y);
-    const switched =
-      y < newest &&
-      !b?.seasons.includes(y) &&
-      available.length &&
-      !available.some((t) => t.kind === kind);
-    navigate(
-      switched ? available[0].kind : kind,
-      y,
-      vp && kind === "invite" && !!b?.seasons.includes(y),
-    );
+    const next = b?.schedule.upcoming.find((r) => r.season === y);
+    const target =
+      next &&
+      y > season &&
+      !b?.schedule.upcoming.some((r) => r.season === y && r.kind === kind) &&
+      y === newest &&
+      next.kind === "winter"
+        ? "winter"
+        : kind;
+    navigate(target, y, vp && target === "invite" && !!b?.seasons.includes(y));
   }
   const showNote =
     !winter && !showPractice && shownTeams.some((t) => t.note?.trim());
@@ -413,21 +465,23 @@ export default function Planner() {
       )
     : 0;
   const visible = winter ? people.length : shownTeams.length;
-  const stats = historic
-    ? archive.loading || archive.failed
-      ? ""
-      : past.length + " 条参赛记录"
-    : showPractice
-      ? proofs + " 张截图"
-      : winter
-        ? (b?.people.filter((p) => confirmed(p.id)).length || 0) +
-          " / " +
-          (b?.people.length || 0) +
-          " 人已报名"
-        : teams.length +
-          " 支队伍 · " +
-          teams.filter((t) => t.recruiting).length +
-          " 支招募中";
+  const stats = campArchive
+    ? camps.length + (winter ? " 人" : " 支队伍")
+    : historic
+      ? archive.loading || archive.failed
+        ? ""
+        : past.length + " 条参赛记录"
+      : showPractice
+        ? proofs + " 张截图"
+        : winter
+          ? (b?.people.filter((p) => confirmed(p.id)).length || 0) +
+            " / " +
+            (b?.people.length || 0) +
+            " 人已报名"
+          : teams.length +
+            " 支队伍 · " +
+            teams.filter((t) => t.recruiting).length +
+            " 支招募中";
   return (
     <>
       <SiteHeader />
@@ -511,6 +565,30 @@ export default function Planner() {
               <div className="tp-summary">
                 <h2>{categories[kind]}</h2>
                 <span>{stats}</span>
+                {campArchive && entriesForKind.length > 0 && (
+                  <a
+                    className="tp-series-link"
+                    target="_blank"
+                    rel="noreferrer"
+                    href={
+                      winter && season === 2026
+                        ? "https://ac.nowcoder.com/acm/contest/series-rank/index?seriesKey=26winter"
+                        : "https://ac.nowcoder.com/acm/contest/" +
+                          entriesForKind[0].source_contest +
+                          "#rank"
+                    }
+                  >
+                    牛客榜单 ↗
+                  </a>
+                )}
+                {campArchive && winter && nextWinter && (
+                  <Button
+                    size="small"
+                    onClick={() => navigate("winter", nextWinter.season)}
+                  >
+                    {nextWinter.season} 牛客寒假报名 →
+                  </Button>
+                )}
                 {summer && season === 2026 && (
                   <a
                     className="tp-series-link"
@@ -526,11 +604,15 @@ export default function Planner() {
                 <Input
                   aria-label="搜索"
                   placeholder={
-                    historic
-                      ? "搜索队伍、队员或比赛"
-                      : winter
-                        ? "搜索姓名"
+                    campArchive
+                      ? winter
+                        ? "搜索姓名或昵称"
                         : "搜索队名或队员"
+                      : historic
+                        ? "搜索队伍、队员或比赛"
+                        : winter
+                          ? "搜索姓名"
+                          : "搜索队名或队员"
                   }
                   prefix={<SearchOutlined />}
                   allowClear
@@ -565,7 +647,13 @@ export default function Planner() {
                 )}
               </div>
             </div>
-            {historic ? (
+            {campArchive ? (
+              <CampList
+                rows={camps}
+                winter={winter}
+                filtered={mine || !!query}
+              />
+            ) : historic ? (
               archive.loading ? (
                 <div className="tp-loading">
                   <Spin />
@@ -590,6 +678,32 @@ export default function Planner() {
               )
             ) : (
               <>
+                {hasFinished && (
+                  <div className="tp-plan-next">
+                    <div className="tp-switch">
+                      <button
+                        type="button"
+                        aria-pressed={!includePast}
+                        onClick={() => {
+                          setIncludePast(false);
+                          scroller.current?.scrollTo(0, 0);
+                        }}
+                      >
+                        剩余场次（{pendingIds.size}）
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={includePast}
+                        onClick={() => {
+                          setIncludePast(true);
+                          scroller.current?.scrollTo(0, 0);
+                        }}
+                      >
+                        全部场次（{defaultRounds.length}）
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {winter &&
                   events.map((id) => {
                     const status = signup(current, id);
@@ -678,7 +792,13 @@ export default function Planner() {
                           {rounds.map((r) => (
                             <th
                               key={r.id}
-                              className={r.practice ? "tp-vp" : ""}
+                              className={
+                                r.practice
+                                  ? "tp-vp"
+                                  : hasFinished && pendingIds.has(r.id)
+                                    ? "tp-next"
+                                    : ""
+                              }
                             >
                               <button
                                 type="button"
@@ -692,7 +812,13 @@ export default function Planner() {
                                   {r.practice ? "VP · " : ""}
                                   {r.label} {manager && <EditOutlined />}
                                 </span>
-                                <small>{dateText(r)}</small>
+                                <small>
+                                  {r.starts &&
+                                  !r.starts.startsWith(String(season))
+                                    ? r.starts.slice(0, 4) + "."
+                                    : ""}
+                                  {dateText(r)}
+                                </small>
                               </button>
                             </th>
                           ))}
@@ -868,6 +994,7 @@ export default function Planner() {
                                         key={r.id}
                                         row={mark}
                                         edit={edit}
+                                        vp={r.practice}
                                         open={() =>
                                           setDialog({
                                             type: "entry",
@@ -907,7 +1034,7 @@ export default function Planner() {
                     "总排名按牛客多校总榜展示。"
                   ) : (
                     <>
-                      <span>★ 打星</span>
+                      {!showPractice && <span>★ 打星</span>}
                       <span>Au 金牌</span>
                       <span>Ag 银牌</span>
                       <span>Cu 铜牌</span>
@@ -966,12 +1093,11 @@ function Editor({
   const [practice, setPractice] = useState(
     r?.practice ?? (dialog.type === "round" && !!dialog.practice),
   );
+  const isVp = dialog.type === "entry" && dialog.round.practice;
   const [state, setState] = useState(
-    m?.state ||
-      (winter || (dialog.type === "entry" && dialog.round.practice)
-        ? "attended"
-        : "applied"),
+    m?.state || (winter || isVp ? "attended" : "applied"),
   );
+  const canRank = !winter && (isVp ? state === "attended" : ranked(state));
   const [rank, setRank] = useState<number | null>(m?.ranking || null);
   const [award, setAward] = useState(m?.award || "");
   const [remove, setRemove] = useState(false);
@@ -1069,8 +1195,8 @@ function Editor({
       personalId: dialog.person?.id,
       version: m?.version || 0,
       state: form ? state : "",
-      ranking: !winter && ranked(state) ? rank : null,
-      award: !winter && ranked(state) ? award : "",
+      ranking: form && canRank ? rank : null,
+      award: form && canRank ? award : "",
       practiceName: field("practice"),
       note: field("note"),
       removeImage: remove,
@@ -1221,10 +1347,26 @@ function Editor({
                   .join(" / ")}
             </span>
             {readonly ? (
-              <p>{m && statusText(m)}</p>
+              <p>{m && statusText(m, isVp)}</p>
             ) : (
               <>
-                {dialog.round.practice && (
+                {isVp && (
+                  <div className="tp-vp-field">
+                    <span>训练情况</span>
+                    <Radio.Group
+                      aria-label="训练情况"
+                      optionType="button"
+                      buttonStyle="solid"
+                      value={state}
+                      onChange={(e) => setState(e.target.value)}
+                      options={["attended", "skip"].map((value) => ({
+                        value,
+                        label: stateLabel(value, true),
+                      }))}
+                    />
+                  </div>
+                )}
+                {isVp && (
                   <label>
                     VP 训练赛名称
                     <Input
@@ -1234,18 +1376,23 @@ function Editor({
                     />
                   </label>
                 )}
-                <label>
-                  {winter ? "出勤情况" : "参赛状态"}
-                  <Select
-                    aria-label="参赛状态"
-                    value={state}
-                    onChange={setState}
-                    options={(winter ? ["attended", "absent"] : teamStates).map(
-                      (s) => ({ value: s, label: states[s] }),
-                    )}
-                  />
-                </label>
-                {!winter && ranked(state) && (
+                {!isVp && (
+                  <label>
+                    {winter ? "出勤情况" : "参赛状态"}
+                    <Select
+                      aria-label={winter ? "出勤情况" : "参赛状态"}
+                      value={state}
+                      onChange={setState}
+                      options={(winter
+                        ? ["attended", "absent"]
+                        : kind === "regional"
+                          ? regionalStates
+                          : teamStates
+                      ).map((s) => ({ value: s, label: states[s] }))}
+                    />
+                  </label>
+                )}
+                {canRank && (
                   <div className="tp-fields">
                     <label>
                       队伍排名
@@ -1260,9 +1407,9 @@ function Editor({
                       />
                     </label>
                     <label>
-                      奖牌
+                      {isVp ? "等效奖牌" : "奖牌"}
                       <Select
-                        aria-label="奖牌"
+                        aria-label={isVp ? "等效奖牌" : "奖牌"}
                         value={award}
                         onChange={setAward}
                         options={[
@@ -1286,7 +1433,11 @@ function Editor({
                     placeholder={
                       winter
                         ? "出勤说明（选填）"
-                        : "临时换人、外卡或打星情况（选填）"
+                        : isVp
+                          ? state === "skip"
+                            ? "未参加原因（选填）"
+                            : "训练说明或撞赛人数（选填）"
+                          : "临时换人、外卡或打星情况（选填）"
                     }
                   />
                 </label>

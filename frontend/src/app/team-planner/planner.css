@@ -309,6 +309,10 @@
   background: #fff4da;
   color: #905c00;
 }
+.tp .is-quota {
+  color: #1259b9;
+  background: #e3f0ff;
+}
 .tp .is-attended,
 .tp .is-signed {
   color: #077657;
@@ -350,7 +354,7 @@
   flex-direction: column;
   gap: 16px;
 }
-.tp-form label:not(.ant-checkbox-wrapper) {
+.tp-form label:not(.ant-checkbox-wrapper, .ant-radio-button-wrapper) {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -597,5 +601,101 @@
   }
   .tp .tp-lineups td:nth-child(3) {
     min-width: 185px;
+  }
+}
+
+.tp .tp-camp-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(194px, 100%), 1fr));
+  margin: 0;
+  padding: 0 24px 24px;
+  gap: 8px;
+  list-style: none;
+}
+.tp .tp-camp-list li {
+  display: flex;
+  align-items: center;
+  padding: 10px 13px;
+  background: #f6f9fc;
+  border-radius: 8px;
+}
+.tp .tp-camp-list li.is-mine {
+  background: #eaf4ff;
+}
+.tp .tp-camp-list a,
+.tp .tp-camp-members a {
+  font-weight: 500;
+  color: #17395d;
+  overflow-wrap: anywhere;
+}
+.tp .tp-camp-list a:hover,
+.tp .tp-camp-members a:hover {
+  text-decoration: underline;
+  color: var(--accent);
+}
+.tp .tp-camp-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  align-items: center;
+}
+.tp .tp-camp-members + .tp-camp-members {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  margin-top: 9px;
+}
+.tp .tp-camp-teams th {
+  text-align: left;
+}
+.tp .tp-camp-teams .tp-pin {
+  width: 32%;
+}
+.tp .tp-camp-teams .tp-name {
+  width: auto;
+}
+.tp .tp-plan-next {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0 24px 14px;
+  color: var(--muted);
+}
+.tp thead th.tp-next {
+  background: #ebf4ff;
+  color: #1259b9;
+}
+.tp-vp-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  font-weight: 500;
+}
+.tp-vp-field .ant-radio-group {
+  display: inline-flex;
+}
+.tp-vp-field .ant-radio-button-wrapper {
+  padding-inline: 24px;
+}
+@media (max-width: 760px) {
+  .tp .tp-camp-list {
+    padding: 0 14px 14px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tp .tp-camp-list li {
+    padding: 9px;
+    font-size: 13px;
+  }
+  .tp .tp-camp-teams .tp-pin {
+    width: 35%;
+    min-width: 102px;
+  }
+  .tp .tp-camp-members {
+    gap: 5px 12px;
+  }
+  .tp .tp-plan-next {
+    margin: 0 14px 12px;
+    font-size: 13px;
   }
 }
