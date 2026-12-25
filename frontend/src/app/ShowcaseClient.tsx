@@ -1,5 +1,6 @@
 "use client";
 import type { HonorItem } from '@/lib/honor-highlights';
+import { responsivePhoto, type PhotoSize } from '@/lib/site-photos';
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { Card, Row, Col, Typography, Button, Empty, Tag } from 'antd';
 import { 
@@ -32,10 +33,47 @@ const defaultBgs = ['/paa-background.svg'];
 
 export interface CarouselItem {
     imageUrl: string;
+    imageSizes?: PhotoSize[];
     linkUrl: string;
     title?: string;
     theme?: 'light' | 'dark';
     focusY?: number;
+}
+
+function TeamSlide({ item, active, load, index, onUnavailable }: {
+    item: CarouselItem; active: boolean; load: boolean; index: number; onUnavailable: (url: string) => void;
+}) {
+    const source = item.imageSizes?.[item.imageSizes.length - 1];
+    const attrs = responsivePhoto(item.imageUrl, item.imageSizes, '100vw');
+    const max = source && source.url === item.imageUrl ? source : undefined;
+    const [failed, setFailed] = useState(false);
+    const picture = failed ? { src: item.imageUrl } : attrs;
+    // The photo itself never grows past its native size. Only the margins
+    // on very wide or tall screens need a separate background.
+    return (
+        <div data-slide={index + 1} className={`bg-slider-image team-slide ${active ? 'active' : ''}`} aria-hidden={!active}>
+            {load && <>
+                <img className="team-slide-fill" {...picture} alt="" aria-hidden="true" decoding="async"
+                    fetchPriority={index === 0 ? 'high' : 'auto'} />
+                <img
+                    className="team-slide-photo"
+                    {...picture}
+                    fetchPriority={index === 0 ? 'high' : 'auto'}
+                    alt={item.title || `校队比赛照片 ${index + 1}`}
+                    decoding="async"
+                    onError={event => {
+                        const image = event.currentTarget;
+                        if (!failed && image.currentSrc !== image.src) setFailed(true);
+                        else onUnavailable(item.imageUrl);
+                    }}
+                    style={{
+                        objectPosition: `center ${item.focusY ?? 50}%`,
+                        maxWidth: max?.width, maxHeight: max?.height,
+                    }}
+                />
+            </>}
+        </div>
+    );
 }
 
 export interface NoticeItem {
@@ -170,6 +208,15 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     const [visibleSections, setVisibleSections] = useState<Set<number>>(() => new Set([0]));
     const [carouselList, setCarouselList] = useState<CarouselItem[]>(initialBgs || []);
     const [currentBgIndex, setCurrentBgIndex] = useState(0);
+    const carouselRef = useRef<HTMLDivElement>(null);
+    const [previousBgIndex, setPreviousBgIndex] = useState(0);
+    const [unavailableSlides, setUnavailableSlides] = useState<Set<string>>(() => new Set());
+    const slides = useMemo(() => carouselList.filter(item => item?.imageUrl && !unavailableSlides.has(item.imageUrl)),
+        [carouselList, unavailableSlides]);
+    const skipPhoto = useCallback((url: string) => {
+        setUnavailableSlides(old => new Set(old).add(url));
+        setCurrentBgIndex(0);
+    }, []);
     const [honorsList, setHonorsList] = useState<HonorItem[]>(initialHonors || []);
     const [noticeList, setNoticeList] = useState<NoticeItem[]>(initialNotices || []);
     const [newsList, setNewsList] = useState<NoticeItem[]>(initialNews || []);
@@ -181,7 +228,7 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     const [cadreList, setCadreList] = useState<MemberAppointment[]>(initialSortedCadres);
     const [selectedDept, setSelectedDept] = useState<string>(initialDepartments[0] || '');
     const visibleCadres = useMemo(() => buildMemberCards(cadreList, selectedDept), [cadreList, selectedDept]);
-    const backgroundImageCount = carouselList.length > 0 ? carouselList.length : defaultBgs.length;
+    const backgroundImageCount = slides.length > 0 ? slides.length : defaultBgs.length;
     const backgroundSlideCount = backgroundImageCount + 1;
 
     // Fetch data
@@ -206,7 +253,8 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                 try {
                     const parsed = JSON.parse(res.data.data.content);
                     if (Array.isArray(parsed) && parsed.length > 0) {
-                        setCarouselList(parsed);
+                        // A client refresh of the SSR data must not restart the six-second clock.
+                        setCarouselList(current => JSON.stringify(current) === JSON.stringify(parsed) ? current : parsed);
                     }
                 } catch (e) {
                     console.error("首屏背景轮播图解析失败", e);
@@ -288,14 +336,35 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
         };
     }, []);
 
-    // Index 0 is the welcome slide over the global dynamic background.
+    // Load one slide ahead and let the previous frame finish fading out.
     useEffect(() => {
-        if (backgroundSlideCount <= 1) return;
-        const bgTimer = window.setInterval(() => {
-            setCurrentBgIndex(prev => (prev + 1) % backgroundSlideCount);
+        if (activeIndex !== 0 || backgroundSlideCount <= 1) return;
+        let cancelled = false;
+        const bgTimer = window.setTimeout(async () => {
+            const next = (currentBgIndex + 1) % backgroundSlideCount;
+            const incoming = carouselRef.current?.querySelector<HTMLImageElement>(`[data-slide="${next}"] .team-slide-photo`);
+            if (incoming) {
+                // onError switches to the original when a smaller rendition fails.
+                try {
+                    await incoming.decode();
+                } catch {
+                    await new Promise(resolve => window.requestAnimationFrame(resolve));
+                    if (cancelled) return;
+                    try {
+                        await incoming.decode();
+                    } catch {
+                        if (!cancelled) skipPhoto(slides[next - 1].imageUrl);
+                        return;
+                    }
+                }
+            }
+            if (!cancelled) {
+                setPreviousBgIndex(currentBgIndex);
+                setCurrentBgIndex(next);
+            }
         }, 6000);
-        return () => window.clearInterval(bgTimer);
-    }, [backgroundSlideCount]);
+        return () => { cancelled = true; window.clearTimeout(bgTimer); };
+    }, [activeIndex, backgroundSlideCount, currentBgIndex, slides, skipPhoto]);
 
     const setSectionRef = useCallback((index: number) => (element: HTMLElement | null) => {
         sectionRefs.current[index] = element;
@@ -383,10 +452,6 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
         if (isActive) return '#1890ff';
         return '#595959';
     };
-
-    const overlayBg = currentBgIndex === 0
-        ? 'rgba(255, 255, 255, 0)'
-        : 'rgba(255, 255, 255, 0.08)';
 
     // Font color and outline styles (Welcome page is ALWAYS clean light theme style now)
     const mainTitleColor = '#1f1f1f';
@@ -784,18 +849,37 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
 
                 .bg-slider-image.team-slide {
                     transform: none;
-                    background-repeat: no-repeat;
+                    overflow: hidden;
+                    background: #13253b;
+                }
+                .team-slide img {
+                    position: absolute;
+                    inset: 0;
+                    margin: auto;
+                    width: 100%;
+                    height: 100%;
+                    object-fit: cover;
+                }
+                .team-slide-fill {
+                    transform: scale(1.08);
+                    filter: blur(26px) brightness(.55);
+                }
+                .team-slide-photo {
+                    z-index: 1;
                 }
                 @media (min-width: 769px) {
                     .bg-slider-image.team-slide {
                         top: 70px;
                         height: calc(100% - 70px);
                     }
+                    .team-slide .team-slide-photo {
+                        width: min(100%, calc((100vh - 70px) * 2.05));
+                    }
                 }
                 @media (min-width: 769px) and (max-aspect-ratio: 5/4) {
-                    .bg-slider-image.team-slide {
-                        background-size: contain;
-                        background-position: center !important;
+                    .team-slide .team-slide-photo {
+                        object-fit: contain;
+                        object-position: center !important;
                     }
                 }
 
@@ -864,7 +948,7 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
             )}
 
             {/* 2. Global Ferrofluid background and first-screen image carousel container */}
-            <div className="aurora-container" style={{
+            <div ref={carouselRef} className="aurora-container" style={{
                 position: 'absolute',
                 width: '100%',
                 height: '100vh',
@@ -908,18 +992,15 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                     </div>
 
                     {/* Image Slides */}
-                    {carouselList.length > 0 ? (
-                        carouselList.map((item, idx) => (
-                            <div
-                                key={idx}
-                                role="img"
-                                aria-label={`校队比赛照片 ${idx + 1}`}
-                                aria-hidden={idx !== currentBgIndex - 1}
-                                className={`bg-slider-image team-slide ${idx === currentBgIndex - 1 ? 'active' : ''}`}
-                                style={{
-                                    backgroundImage: `url(${item.imageUrl})`,
-                                    backgroundPosition: `center ${item.focusY ?? 50}%`,
-                                }}
+                    {slides.length > 0 ? (
+                        slides.map((item, idx) => (
+                            <TeamSlide
+                                key={`${idx}-${item.imageUrl}`}
+                                item={item}
+                                index={idx}
+                                onUnavailable={skipPhoto}
+                                active={idx + 1 === currentBgIndex}
+                                load={idx + 1 === currentBgIndex || idx === currentBgIndex || idx + 1 === previousBgIndex}
                             />
                         ))
                     ) : (
@@ -931,18 +1012,6 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                             />
                         ))
                     )}
-                    
-                    {/* Glassmorphism translucent backdrop overlay to maintain high-end look and readability */}
-                    <div style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        width: '100%',
-                        height: '100%',
-	                        background: overlayBg,
-                        zIndex: 2,
-                        transition: 'background 0.5s ease-in-out'
-                    }} />
                     
                     {/* Colorful Aurora Blobs floating around */}
                     <div className="aurora-blob aurora-blue" style={{ opacity: 0, transition: 'opacity 1.5s ease-in-out' }} />
@@ -1097,7 +1166,7 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
 
                 {/* Section 2: Association Honors */}
                 <section ref={setSectionRef(1)} data-showcase-section="1" className={`showcase-section showcase-honors-section ${visibleSections.has(1) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
-                    <HomeHonors records={honorsList} bestIds={bestHonorIds} />
+                    <HomeHonors records={honorsList} bestIds={bestHonorIds} loadPhotos={visibleSections.has(1)} />
                 </section>
 
                 {/* Section 3: Association News */}

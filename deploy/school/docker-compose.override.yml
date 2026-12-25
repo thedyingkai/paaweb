@@ -11,11 +11,11 @@ services:
         max-size: 10m
         max-file: "3"
   backend:
-    image: paaweb-school-backend:20261222-besti-r35
+    image: paaweb-school-backend:20261222-besti-r39
     mem_limit: 1024m
     logging: *bounded_logs
   frontend:
-    image: paaweb-school-frontend:20261222-besti-r38
+    image: paaweb-school-frontend:20261222-besti-r41
     mem_limit: 768m
     environment:
       NODE_OPTIONS: --max-old-space-size=384

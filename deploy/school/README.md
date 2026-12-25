@@ -12,11 +12,19 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261111-besti-r8 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261111-besti-r8 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261222-besti-r39 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261222-besti-r41 frontend
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
+
+构建时请核对镜像标签与本目录下的 `docker-compose.override.yml` 一致。同一批发布的前后端版本号可以不同。
+
+## 首页轮播与荣誉墙照片
+
+具备 `manage_sys` 权限的管理员可以在后台上传 JPG 或 PNG 照片，每张不超过 20 MB 和 2500 万像素。网站会校正照片方向，移除 EXIF 信息，保留最长边不超过 3840 像素的版本，并按原图大小生成较小的版本。已有的单张图片链接仍可使用。
+
+轮播配置保存在 `showcase_bg`，荣誉墙保存在 `honors`。迁移时需同时保留数据库和上传文件或对象存储中的照片。更新成绩时按 `uid` 合并记录，保留现场照与奖牌的 `imageUrl`、`imageSizes`、`medalUrl` 和 `medalSizes`。仅重建容器无法恢复这些资源。
 
 ## 服务器配置
 

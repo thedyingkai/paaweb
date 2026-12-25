@@ -1,7 +1,8 @@
 import { isOfficialAward } from './awardCounts';
+import type { PhotoFields } from './site-photos';
 import { awardGrades, awardStages, contestStageLabels, xcpcAwardGrades } from './besti-members';
 
-export interface HonorItem {
+export interface HonorItem extends PhotoFields {
   uid: string;
   title?: string;
   event?: string;

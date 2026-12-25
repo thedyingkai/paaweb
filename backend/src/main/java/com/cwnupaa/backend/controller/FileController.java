@@ -34,10 +34,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 
 @RestController
 @RequestMapping("/file")
@@ -63,6 +65,81 @@ public class FileController {
     private static final long MAX_IMAGE_PIXELS = 25_000_000L;
     private static final int MAX_WIDTH = 1920;
     private static final float OUTPUT_QUALITY = 0.8f;
+
+    // One camera original at a time on the small school server. Ordinary uploads
+    // (including all identity and certificate files) keep their existing limits.
+    private final Semaphore sitePhotoSlot = new Semaphore(1);
+    private static final int SITE_PHOTO_EDGE = 3840;
+    public record PhotoSize(long fileId, int width, int height) {}
+    public record SitePhoto(long fileId, List<PhotoSize> sizes) {}
+
+    @PostMapping(value = "/upload", params = "uploadType=site_photo")
+    public Result<SitePhoto> uploadSitePhoto(@RequestParam("file") MultipartFile file, HttpServletRequest request) {
+        UserProfileVO actor = SecurityUtils.currentUser(request);
+        if (actor == null || actor.getUserId() == null) return Result.error(401, "请先登录");
+        if (!fileAccessPolicy.hasPermission(actor, "manage_sys")) return Result.error(403, "无权管理网站照片");
+        if (file.isEmpty()) return Result.error(400, "照片不能为空");
+        if (file.getSize() > MAX_UPLOAD_SIZE) return Result.error(413, "照片不能超过 20 MB");
+        String name = file.getOriginalFilename();
+        if (name == null || name.codePointCount(0, name.length()) > 255 || !name.contains("."))
+            return Result.error(400, "照片文件名无效");
+        String suffix = name.substring(name.lastIndexOf('.')).toLowerCase(Locale.ROOT);
+        if (!IMAGE_EXTENSIONS.contains(suffix)) return Result.error(400, "请上传 JPG、JPEG 或 PNG 照片");
+        if (!sitePhotoSlot.tryAcquire()) return Result.error(429, "上一张照片还在处理，请稍后重试");
+        List<FileStorageService.StoredFile> stored = new ArrayList<>();
+        try {
+            String format = ".png".equals(suffix) ? "png" : "jpeg";
+            int edge = checkedImageEdge(file, format);
+            if (edge == 0) return Result.error(400, "请检查照片格式，像素总数不能超过 2500 万");
+            // Decode and orient once. Never enlarge a small original or encode
+            // from a previous JPEG rendition. Re-encoding drops GPS and EXIF.
+            BufferedImage source;
+            try (InputStream input = file.getInputStream()) {
+                source = Thumbnails.of(input).scale(Math.min(1d, (double) SITE_PHOTO_EDGE / edge))
+                        .useExifOrientation(true).asBufferedImage();
+            }
+            int w = source.getWidth();
+            List<Integer> widths = new ArrayList<>();
+            for (int width : new int[]{960, 1920, 2560}) {
+                if (width < w * 0.9) widths.add(width);
+            }
+            widths.add(w);
+            List<Integer> heights = new ArrayList<>();
+            for (int width : widths) {
+                Path temp = Files.createTempFile("besti-photo-", suffix);
+                try {
+                    BufferedImage scaled = width == w ? source : Thumbnails.of(source).width(width).asBufferedImage();
+                    heights.add(scaled.getHeight());
+                    try (var output = Files.newOutputStream(temp)) {
+                        Thumbnails.of(scaled).scale(1d).outputFormat(format)
+                                .outputQuality(width == w ? 0.94 : 0.9).toOutputStream(output);
+                    }
+                    stored.add(fileStorageService.store(temp, UUID.randomUUID() + suffix, "site_photo", "image/" + format));
+                } finally {
+                    Files.deleteIfExists(temp);
+                }
+            }
+            List<Long> ids = fileUploadService.registerSitePhoto(stored, name, suffix.substring(1), actor.getUserId());
+            List<PhotoSize> sizes = new ArrayList<>();
+            for (int i = 0; i < ids.size(); i++)
+                sizes.add(new PhotoSize(ids.get(i), widths.get(i), heights.get(i)));
+            return Result.success(new SitePhoto(ids.get(ids.size() - 1), sizes));
+        } catch (Exception e) {
+            stored.forEach(this::discardUpload);
+            log.warn("网站照片处理失败：userId={} ({})", actor.getUserId(), e.getClass().getSimpleName());
+            return Result.error(500, "照片处理失败，请检查文件后重试");
+        } finally {
+            sitePhotoSlot.release();
+        }
+    }
+
+    private void discardUpload(FileStorageService.StoredFile stored) {
+        FileSystem failedFile = new FileSystem();
+        failedFile.setStorageType(stored.storageType());
+        failedFile.setStorageKey(stored.storageKey());
+        try { fileStorageService.delete(failedFile); }
+        catch (Exception e) { log.warn("上传失败后的文件清理失败：key={} ({})", stored.storageKey(), e.getClass().getSimpleName()); }
+    }
 
     @PostMapping("/upload")
     public Result<Long> upload(@RequestParam("file") MultipartFile file,
@@ -117,7 +194,7 @@ public class FileController {
         }
         if (IMAGE_EXTENSIONS.contains(suffix)) {
             try {
-                if (!hasSafeImageDimensions(file)) {
+                if (checkedImageEdge(file, null) == 0) {
                     return Result.error(400, "图片无效或像素过大，最大支持 2500 万像素");
                 }
             } catch (IOException e) {
@@ -161,13 +238,7 @@ public class FileController {
             return Result.success(fileUploadService.register(stored, originalFilename, suffix.substring(1), uploadType, currentUserId));
         } catch (Exception e) {
             log.error("文件上传失败：userId={} purpose={} size={} ({})", currentUserId, uploadType, file.getSize(), e.getClass().getSimpleName());
-            if (stored != null) {
-                FileSystem failedFile = new FileSystem();
-                failedFile.setStorageType(stored.storageType());
-                failedFile.setStorageKey(stored.storageKey());
-                try { fileStorageService.delete(failedFile); }
-                catch (Exception cleanupError) { log.warn("上传失败后的文件清理失败：key={} ({})", stored.storageKey(), cleanupError.getClass().getSimpleName()); }
-            }
+            if (stored != null) discardUpload(stored);
             String message = e instanceof DataAccessException
                     ? "上传文件记录保存失败，请管理员检查文件表迁移和后端日志后重试"
                     : "文件上传失败，请稍后重试或联系管理员";
@@ -260,17 +331,19 @@ public class FileController {
         return MAX_UPLOAD_SIZE;
     }
 
-    private boolean hasSafeImageDimensions(MultipartFile file) throws IOException {
+    private int checkedImageEdge(MultipartFile file, String expectedFormat) throws IOException {
         try (InputStream source = file.getInputStream(); ImageInputStream input = ImageIO.createImageInputStream(source)) {
-            if (input == null) return false;
+            if (input == null) return 0;
             Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) return false;
+            if (!readers.hasNext()) return 0;
             ImageReader reader = readers.next();
             try {
+                if (expectedFormat != null && !reader.getFormatName().equalsIgnoreCase(expectedFormat)) return 0;
                 reader.setInput(input, true, true);
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
-                return width > 0 && height > 0 && (long) width * height <= MAX_IMAGE_PIXELS;
+                return width > 0 && height > 0 && (long) width * height <= MAX_IMAGE_PIXELS
+                        ? Math.max(width, height) : 0;
             } finally {
                 reader.dispose();
             }

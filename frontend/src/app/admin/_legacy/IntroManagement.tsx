@@ -11,6 +11,7 @@ import { userCardHtml, userSearchLabel } from '@/types/user';
 import ImportPreview, { ImportPreviewData } from './components/ImportPreview';
 import { downloadExcelTemplate, readExcelRows, rowsToTsv } from '@/utils/excelImport';
 import { describeRequestError } from '@/utils/errorMessage';
+import { uploadedPhoto, type PhotoFields } from '@/lib/site-photos';
 import { memberRoles, memberRoleKey, currentAcademicTerm, academicTermDates, positionStatusLabels } from '@/lib/besti-members';
 
 const MEMBER_IMPORT_HEADERS = ['组织', '职务', '姓名', '学校', '学号', '任职开始', '任职结束'];
@@ -25,7 +26,7 @@ const debounce = <F extends (...args: any[]) => void>(func: F, wait: number) => 
     };
 };
 
-interface ImageItem {
+interface ImageItem extends PhotoFields {
     uid: string;
     imageUrl: string;
     medalUrl?: string;
@@ -203,6 +204,8 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
     const updateImageItem = (index: number, field: keyof ImageItem, value: string) => {
         const newItems = [...imageItems];
         newItems[index] = { ...newItems[index], [field]: value };
+        if (field === 'imageUrl') delete newItems[index].imageSizes;
+        if (field === 'medalUrl') delete newItems[index].medalSizes;
         setImageItems(newItems);
     };
 
@@ -246,25 +249,27 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
     const getUploadProps = (index: number, field: 'imageUrl' | 'medalUrl' = 'imageUrl'): UploadProps => ({
         name: 'file',
         action: '/api/file/upload',
-        data: { uploaderId: user?.userId },
+        data: { uploadType: 'site_photo' },
+        accept: '.jpg,.jpeg,.png',
         showUploadList: false,
         beforeUpload: (file) => {
-            if (file.size > 5 * 1024 * 1024) {
-                message.error('图片大小不能超过 5MB!');
+            if (!/\.(png|jpe?g)$/i.test(file.name) || file.size > 20 * 1024 * 1024) {
+                message.error('请选择 20 MB 以内的 JPG 或 PNG 照片');
                 return Upload.LIST_IGNORE;
             }
             return true;
         },
         onChange: (info) => {
             if (info.file.status === 'done') {
-                if (info.file.response && info.file.response.code === 200) {
-                    const fileId = info.file.response.data;
-                    const imgUrl = `/api/file/image/${fileId}`;
+                const photo = info.file.response?.code === 200 && uploadedPhoto(info.file.response.data);
+                if (photo) {
                     const uid = imageItems[index].uid;
-                    setImageItems(items => items.map(item => item.uid === uid ? { ...item, [field]: imgUrl } : item));
+                    const sizeField = field === 'imageUrl' ? 'imageSizes' : 'medalSizes';
+                    setImageItems(items => items.map(item => item.uid === uid
+                        ? { ...item, [field]: photo.url, [sizeField]: photo.sizes } : item));
                     message.success('图片上传成功');
                 } else {
-                    message.error('服务器返回错误');
+                    message.error(info.file.response?.msg || '照片上传失败');
                 }
             } else if (info.file.status === 'error') {
                 message.error('上传失败');
@@ -904,9 +909,10 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
                     <div style={{ marginBottom: 16, color: '#666' }}>
                         <Text type="secondary">
                             {category === 'showcase_bg'
-                                ? '首页轮播适合使用清晰的横向赛场全景。'
+                                ? '推荐上传清晰的校队或校赛横向原片，尽量把人物放在画面中部。'
                                 : '可分别上传赛场照片和奖牌照片。没有合适的现场照时，只上传奖牌即可。'
                             }
+                            支持 20 MB 以内的 JPG 和 PNG，最多 2500 万像素。长边保留至 3840 像素，自动适配不同屏幕。
                         </Text>
                     </div>
                     

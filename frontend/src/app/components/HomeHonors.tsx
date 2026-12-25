@@ -5,13 +5,13 @@ import { honorEventName, honorHighlights, rankRatio, type HonorItem } from '@/li
 import HonorPhotos from './HonorPhotos';
 import styles from './HomeHonors.module.css';
 
-function HonorCard({ item, best }: { item: HonorItem; best: boolean }) {
+function HonorCard({ item, best, loadPhotos }: { item: HonorItem; best: boolean; loadPhotos: boolean }) {
   const award = item.contestAward || item.award || item.awardGrade;
   const ratio = rankRatio(item);
   return (
     <article className={styles.card}>
       <div className={styles.cover}>
-        {item.imageUrl || item.medalUrl
+        {loadPhotos && (item.imageUrl || item.medalUrl)
           ? <HonorPhotos item={item} mode="cover" medalFirst={best} />
           : <span className={styles.placeholder} aria-hidden="true"><TrophyOutlined /></span>}
       </div>
@@ -33,7 +33,9 @@ function HonorCard({ item, best }: { item: HonorItem; best: boolean }) {
   );
 }
 
-export default function HomeHonors({ records, bestIds }: { records: HonorItem[]; bestIds: string[] }) {
+export default function HomeHonors({ records, bestIds, loadPhotos }: {
+  records: HonorItem[]; bestIds: string[]; loadPhotos: boolean;
+}) {
   const { recent, best } = useMemo(() => honorHighlights(records, bestIds), [records, bestIds]);
   const groups = [
     { title: '最近获奖', icon: <CalendarOutlined />, items: recent, best: false },
@@ -50,7 +52,7 @@ export default function HomeHonors({ records, bestIds }: { records: HonorItem[];
           <h3>{group.icon}{group.title}</h3>
           <div className={`${styles.grid} ${group.best ? styles.best : ''}`}>
             {group.items.map(item => (
-              <HonorCard key={item.uid || item.title} item={item} best={group.best} />
+              <HonorCard key={item.uid || item.title} item={item} best={group.best} loadPhotos={loadPhotos} />
             ))}
           </div>
         </section>

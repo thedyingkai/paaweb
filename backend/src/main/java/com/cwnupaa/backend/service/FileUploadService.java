@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -17,6 +18,13 @@ public class FileUploadService {
 
     public FileUploadService(FileSystemMapper fileSystemMapper) {
         this.fileSystemMapper = fileSystemMapper;
+    }
+
+    /** Keep all renditions under the same owner and roll back the whole set on failure. */
+    @Transactional(rollbackFor = Exception.class)
+    public List<Long> registerSitePhoto(List<FileStorageService.StoredFile> images, String name,
+                                        String type, Long uploaderId) {
+        return images.stream().map(image -> register(image, name, type, "site_photo", uploaderId)).toList();
     }
 
     /** Insert and final URL binding must either both commit or both roll back. */

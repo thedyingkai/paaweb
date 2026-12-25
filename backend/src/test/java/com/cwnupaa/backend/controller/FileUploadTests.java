@@ -5,6 +5,7 @@ import com.cwnupaa.backend.entity.FileSystem;
 import com.cwnupaa.backend.mapper.FileSystemMapper;
 import com.cwnupaa.backend.service.FileStorageService;
 import com.cwnupaa.backend.service.FileUploadService;
+import com.cwnupaa.backend.service.FileAccessPolicy;
 import com.cwnupaa.backend.common.GlobalExceptionHandler;
 import com.cwnupaa.backend.service.SystemConfigService;
 import com.cwnupaa.backend.dto.ObjectStorageConfigDTO;
@@ -59,6 +60,7 @@ class FileUploadTests {
     @TempDir Path uploads;
     private MockMvc mvc;
     private MockHttpSession session;
+    private final FileAccessPolicy access = mock(FileAccessPolicy.class);
 
     @BeforeEach
     void setUp() {
@@ -77,6 +79,7 @@ class FileUploadTests {
         ReflectionTestUtils.setField(controller, "fileSystemMapper", mapper);
         ReflectionTestUtils.setField(controller, "fileStorageService", storage);
         ReflectionTestUtils.setField(controller, "fileUploadService", uploadService);
+        ReflectionTestUtils.setField(controller, "fileAccessPolicy", access);
         mvc = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalExceptionHandler()).build();
         var user = new UserProfileVO();
         user.setUserId(8L);
@@ -99,6 +102,50 @@ class FileUploadTests {
             assertThat(saved.getStorageKey()).startsWith("sensitive/student_card/");
             assertThat(saved.getUrl()).isEqualTo("/file/image/1");
         }
+    }
+
+    @Test
+    void onlySiteEditorsCanCreatePublicPhotoRenditions() throws Exception {
+        mvc.perform(multipart("/file/upload").file(image()).param("uploadType", "site_photo").session(session))
+                .andExpect(jsonPath("$.code").value(403));
+        when(access.hasPermission(any(), eq("manage_sys"))).thenReturn(true);
+        mvc.perform(multipart("/file/upload").file(pdf(1)).param("uploadType", "site_photo").session(session))
+                .andExpect(jsonPath("$.code").value(400));
+        mvc.perform(multipart("/file/upload").file(new MockMultipartFile("file", "photo.jpg", "image/jpeg", image().getBytes()))
+                        .param("uploadType", "site_photo").session(session))
+                .andExpect(jsonPath("$.code").value(400));
+        assertNoStoredFiles();
+    }
+
+    @Test
+    void sitePhotoPreservesDetailAndProvidesRealSmallerSizes() throws Exception {
+        when(access.hasPermission(any(), eq("manage_sys"))).thenReturn(true);
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(4096, 2304, BufferedImage.TYPE_INT_RGB), "jpg", output);
+        mvc.perform(multipart("/file/upload").file(new MockMultipartFile("file", "team.jpg", "image/jpeg", output.toByteArray()))
+                        .param("uploadType", "site_photo").session(session))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.fileId").value(4))
+                .andExpect(jsonPath("$.data.sizes.length()").value(4))
+                .andExpect(jsonPath("$.data.sizes[3].height").value(2160));
+        int[] widths = {960, 1920, 2560, 3840};
+        for (int i = 0; i < widths.length; i++) {
+            var saved = mapper.selectById(i + 1L);
+            assertThat(saved.getUploaderId()).isEqualTo(8L);
+            assertThat(saved.getAccessPurpose()).isEqualTo("GENERAL");
+            var decoded = ImageIO.read(uploads.resolve(saved.getStorageKey()).toFile());
+            assertThat(decoded.getWidth()).isEqualTo(widths[i]);
+            assertThat(decoded.getHeight()).isEqualTo(widths[i] * 9 / 16);
+        }
+    }
+
+    @Test
+    void smallSitePhotoIsNotUpscaled() throws Exception {
+        when(access.hasPermission(any(), eq("manage_sys"))).thenReturn(true);
+        mvc.perform(multipart("/file/upload").file(image()).param("uploadType", "site_photo").session(session))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.sizes.length()").value(1))
+                .andExpect(jsonPath("$.data.sizes[0].width").value(16));
     }
 
     @Test
