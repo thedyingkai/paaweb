@@ -552,3 +552,50 @@
     display: none;
   }
 }
+
+.tp-season-label {
+  font-weight: 600;
+  color: var(--muted);
+}
+.tp-series-link,
+.tp-series-place {
+  font-weight: 600;
+  color: var(--accent);
+}
+.tp-proof {
+  margin: 0 8px 10px;
+  line-height: 0;
+}
+.tp-proof .ant-image {
+  background: #fff;
+  overflow: hidden;
+  border-radius: 6px;
+  outline: 1px solid #d8e4f0;
+  cursor: zoom-in;
+}
+.tp-proof .ant-image:hover {
+  outline-color: var(--accent);
+}
+.tp .tp-lineups td {
+  text-align: left;
+  min-width: 185px;
+}
+.tp .tp-lineups td:nth-child(3) {
+  min-width: 255px;
+}
+.tp .tp-lineups td:last-child {
+  min-width: 114px;
+  text-align: center;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .tp-heading .tp-controls .ant-select {
+    max-width: 180px;
+  }
+  .tp .tp-lineups td {
+    min-width: 145px;
+  }
+  .tp .tp-lineups td:nth-child(3) {
+    min-width: 185px;
+  }
+}

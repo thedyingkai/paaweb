@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS besti_plan_team (
   version int NOT NULL DEFAULT 1,
   UNIQUE(season,kind,name)
 );
+-- Individual round ranks stay in besti_plan_entry. The official overall
+-- standing cannot be recomputed from those ranks alone.
+ALTER TABLE besti_plan_team ADD COLUMN IF NOT EXISTS series_rank integer CHECK (series_rank > 0);
 CREATE TABLE IF NOT EXISTS besti_plan_entry (
   id bigserial PRIMARY KEY,
   round_id bigint NOT NULL REFERENCES besti_plan_round(id) ON DELETE RESTRICT,
@@ -60,6 +63,13 @@ FROM (VALUES (1,DATE '2027-01-27'),(2,DATE '2027-01-29'),(3,DATE '2027-02-01'),
 LEFT JOIN event e ON e.signup_mode='squad' AND e.type='NOWCODER' AND e.is_team=0
   AND e.name LIKE '2027%牛客寒假%' AND e.event_start::date='2027-01-27'
 ON CONFLICT DO NOTHING;
-INSERT INTO besti_plan_round(season,kind,label,sort_order)
-SELECT 2026,'summer','第 '||i||' 场',i FROM generate_series(1,10) i ON CONFLICT DO NOTHING;
+INSERT INTO besti_plan_round(season,kind,label,starts,sort_order)
+SELECT 2026,'summer','第 '||i||' 场',d,i
+FROM (VALUES (1,DATE '2026-07-17'),(2,DATE '2026-07-22'),(3,DATE '2026-07-24'),
+             (4,DATE '2026-07-29'),(5,DATE '2026-07-31'),(6,DATE '2026-08-05'),
+             (7,DATE '2026-08-07'),(8,DATE '2026-08-12'),(9,DATE '2026-08-14'),
+             (10,DATE '2026-08-19')) s(i,d)
+ON CONFLICT (season,kind,label,practice) DO UPDATE SET starts=EXCLUDED.starts,
+ version=besti_plan_round.version+1
+ WHERE besti_plan_round.starts IS NULL AND besti_plan_round.version=1;
 COMMIT;

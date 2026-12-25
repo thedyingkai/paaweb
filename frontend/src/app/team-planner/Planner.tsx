@@ -8,6 +8,7 @@ import {
   Empty,
   Input,
   InputNumber,
+  Image as AntImage,
   Modal,
   Popconfirm,
   Select,
@@ -24,16 +25,16 @@ import {
   UserOutlined,
   EditOutlined,
   LockOutlined,
-  PictureOutlined,
 } from "@ant-design/icons";
 import { readStoredUser } from "@/utils/auth";
 import SiteHeader from "../components/SiteHeader";
 import { teamApi, teamError } from "@/lib/besti";
+import { SeasonLineups, useSeasonArchive } from "./SeasonArchive";
 import "./planner.css";
 
 const categories = {
   winter: "牛客寒假",
-  summer: "牛客暑假",
+  summer: "牛客暑假多校",
   invite: "邀请赛 / 市赛",
   online: "网络赛",
   regional: "区域赛",
@@ -54,6 +55,7 @@ type Team = {
   second_name: string;
   note: string;
   recruiting: boolean;
+  series_rank?: number | null;
 };
 type Round = {
   id: number;
@@ -181,18 +183,29 @@ function RegistrationCell({
               {row.ranking && " #" + row.ranking}
             </span>
             {row.note && <small>{row.note}</small>}
-            {row.image_id && <PictureOutlined aria-label="有截图" />}
           </>
         ) : (
           <span className="tp-blank">{edit ? "+" : "—"}</span>
         )}
       </button>
+      {row?.image_id && (
+        <div className="tp-proof">
+          <AntImage
+            src={imageUrl(row.image_id)}
+            alt={(row.practice_name || "参赛记录") + " 截图"}
+            width={110}
+            height={54}
+            style={{ objectFit: "contain" }}
+          />
+        </div>
+      )}
     </td>
   );
 }
 
 export default function Planner() {
-  const [board, setBoard] = useState<Board>();
+  const [board, setBoard] = useState<Board & { season: number }>();
+  const archive = useSeasonArchive(board?.me);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [kind, setKind] = useState<Kind>("winter");
@@ -224,7 +237,7 @@ export default function Planner() {
           }
         }
         firstLoad.current = false;
-        setBoard(b);
+        setBoard({ ...b, season });
         setError("");
       }
     } catch (e) {
@@ -241,6 +254,7 @@ export default function Planner() {
     const query = new URLSearchParams(window.location.search);
     const selected = query.get("tab") as Kind;
     if (Object.hasOwn(categories, selected)) setKind(selected);
+    setVp(selected === "invite" && query.get("view") === "vp");
     const y = Number(query.get("season"));
     if (Number.isInteger(y) && y >= 2000 && y <= 2100) setSeason(y);
   }, []);
@@ -278,21 +292,24 @@ export default function Planner() {
       window.removeEventListener("auth-state-change", reset);
     };
   }, [refresh]);
-  function navigate(k: Kind, y: number) {
+  function navigate(k: Kind, y: number, practice = false) {
     if (y !== season) {
-      setBoard(undefined);
+      generation.current++;
+      setDialog(undefined);
       setLoading(true);
       setSeason(y);
     }
     scroller.current?.scrollTo(0, 0);
     setKind(k);
-    setVp(false);
-    setKeyword("");
-    setMine(false);
+    setVp(practice);
+    if (k !== kind || y !== season) {
+      setKeyword("");
+      setMine(false);
+    }
     window.history.replaceState(
       null,
       "",
-      "/team-planner?season=" + y + "&tab=" + k,
+      "/team-planner?season=" + y + "&tab=" + k + (practice ? "&view=vp" : ""),
     );
   }
   async function save(path: string, data?: unknown, method = "POST") {
@@ -310,7 +327,11 @@ export default function Planner() {
     }
   }
   const winter = kind === "winter";
-  const b = board;
+  const b = board?.season === season ? board : undefined;
+  const newest = b?.seasons[0] ?? 2026;
+  const historic = season < newest && !b?.seasons.includes(season);
+  const previousTeams = archive.rows.filter((t) => t.year === season);
+  const summer = kind === "summer";
   const all = b?.rounds.filter((r) => r.kind === kind) || [];
   const hasPractice = kind === "invite" && all.some((r) => r.practice);
   const showPractice = hasPractice && vp;
@@ -322,12 +343,18 @@ export default function Planner() {
   ];
   const teams = b?.teams.filter((t) => t.kind === kind) || [];
   const current = b?.me || 0;
-  const eligible = b?.people.some((p) => p.id === current);
+  const eligible = !historic && b?.people.some((p) => p.id === current);
   const assigned = teams.some((t) => member(t, current));
-  const manager = !!b?.manager;
+  const manager = !historic && !!b?.manager;
   const canEdit = (t: Team) => manager || t.captain === current;
   const query = keyword.toLowerCase().trim();
   const match = (...s: string[]) => s.join(" ").toLowerCase().includes(query);
+  const past = previousTeams.filter(
+    (t) =>
+      t.kind === kind &&
+      (!mine || t.mine) &&
+      match(t.team, ...t.members, t.event),
+  );
   const shownTeams = teams.filter(
     (t) =>
       (!mine || member(t, current)) &&
@@ -350,20 +377,57 @@ export default function Planner() {
     b?.entries.map((m) => [m.round_id + "-" + (m.team_id ?? m.personal_id), m]),
   );
   const lookup = (r: Round, id: number) => marks.get(r.id + "-" + id);
-  const years = [...new Set([...(b?.seasons || []), season, 2026])].sort(
-    (a, z) => z - a,
-  );
-  if (manager && years[0] < 2100) years.unshift(years[0] + 1);
+  const years = [
+    ...new Set([
+      ...(b?.seasons || []),
+      season,
+      ...archive.rows.map((t) => t.year).filter((y) => y < newest),
+      ...(b?.manager && newest < 2100 ? [newest + 1] : []),
+    ]),
+  ].sort((a, z) => z - a);
+  function changeSeason(y: number) {
+    const available = archive.rows.filter((t) => t.year === y);
+    const switched =
+      y < newest &&
+      !b?.seasons.includes(y) &&
+      available.length &&
+      !available.some((t) => t.kind === kind);
+    navigate(
+      switched ? available[0].kind : kind,
+      y,
+      vp && kind === "invite" && !!b?.seasons.includes(y),
+    );
+  }
+  const showNote =
+    !winter && !showPractice && shownTeams.some((t) => t.note?.trim());
+  const rankedSeries = summer && teams.some((t) => t.series_rank);
+  if (rankedSeries)
+    shownTeams.sort(
+      (x, y) => (x.series_rank ?? Infinity) - (y.series_rank ?? Infinity),
+    );
+  const proofs = showPractice
+    ? shownTeams.reduce(
+        (total, t) =>
+          total + rounds.filter((r) => lookup(r, t.id)?.image_id).length,
+        0,
+      )
+    : 0;
   const visible = winter ? people.length : shownTeams.length;
-  const stats = winter
-    ? (b?.people.filter((p) => confirmed(p.id)).length || 0) +
-      " / " +
-      (b?.people.length || 0) +
-      " 人已报名"
-    : teams.length +
-      " 支队伍 · " +
-      teams.filter((t) => t.recruiting).length +
-      " 支招募中";
+  const stats = historic
+    ? archive.loading || archive.failed
+      ? ""
+      : past.length + " 条参赛记录"
+    : showPractice
+      ? proofs + " 张截图"
+      : winter
+        ? (b?.people.filter((p) => confirmed(p.id)).length || 0) +
+          " / " +
+          (b?.people.length || 0) +
+          " 人已报名"
+        : teams.length +
+          " 支队伍 · " +
+          teams.filter((t) => t.recruiting).length +
+          " 支招募中";
   return (
     <>
       <SiteHeader />
@@ -378,11 +442,16 @@ export default function Planner() {
           </div>
           {b && (
             <div className="tp-controls">
+              <label htmlFor="tp-season" className="tp-season-label">
+                赛季
+              </label>
               <Select
+                id="tp-season"
                 aria-label="赛季"
                 value={season}
-                style={{ width: 177 }}
-                onChange={(y) => navigate(kind, y)}
+                showSearch={{ optionFilterProp: "label" }}
+                style={{ width: 186 }}
+                onChange={changeSeason}
                 options={years.map((y) => ({
                   value: y,
                   label: seasonLabel(y),
@@ -393,7 +462,10 @@ export default function Planner() {
                 title="刷新"
                 icon={<ReloadOutlined />}
                 loading={loading}
-                onClick={refresh}
+                onClick={() => {
+                  if (historic || archive.failed) archive.retry();
+                  void refresh();
+                }}
               />
             </div>
           )}
@@ -439,11 +511,27 @@ export default function Planner() {
               <div className="tp-summary">
                 <h2>{categories[kind]}</h2>
                 <span>{stats}</span>
+                {summer && season === 2026 && (
+                  <a
+                    className="tp-series-link"
+                    href="https://ac.nowcoder.com/acm/contest/series-rank/index?seriesKey=26summer"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    牛客总榜 ↗
+                  </a>
+                )}
               </div>
               <div className="tp-controls">
                 <Input
                   aria-label="搜索"
-                  placeholder={winter ? "搜索姓名" : "搜索队名或队员"}
+                  placeholder={
+                    historic
+                      ? "搜索队伍、队员或比赛"
+                      : winter
+                        ? "搜索姓名"
+                        : "搜索队名或队员"
+                  }
                   prefix={<SearchOutlined />}
                   allowClear
                   className="tp-search"
@@ -477,305 +565,361 @@ export default function Planner() {
                 )}
               </div>
             </div>
-            {winter &&
-              events.map((id) => {
-                const status = signup(current, id);
-                return (
-                  <div className="tp-event" key={id}>
-                    <div>
-                      <strong>
-                        {b.events.find((e) => e.event_id === id)?.name ||
-                          "牛客寒假集训营"}
-                      </strong>
-                      <span>
-                        报名截止{" "}
-                        {rounds.find((r) => r.event_id === id)?.deadline ||
-                          "待定"}{" "}
-                        · 北京时间
-                      </span>
-                    </div>
-                    <Link href={eventUrl(id)}>
-                      {status === "approved"
-                        ? "查看我的报名"
-                        : status === "pending"
-                          ? "查看报名进度"
-                          : "前往报名"}{" "}
-                      →
-                    </Link>
-                  </div>
-                );
-              })}
-            {!winter && (
-              <div className="tp-help">
-                {hasPractice && (
-                  <div className="tp-switch">
-                    <button
-                      type="button"
-                      aria-pressed={!showPractice}
-                      onClick={() => {
-                        setVp(false);
-                        scroller.current?.scrollTo(0, 0);
-                      }}
-                    >
-                      赛事报名
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={showPractice}
-                      onClick={() => {
-                        setVp(true);
-                        scroller.current?.scrollTo(0, 0);
-                      }}
-                    >
-                      VP 训练
-                    </button>
-                  </div>
-                )}
-                <span>
-                  {showPractice
-                    ? "队长可按周填写训练赛名称、队伍排名和截图。当周有线下比赛，可在备注中填写参赛人数。"
-                    : "每类比赛每人限一队，每队最多三人。队长点击场次登记进度和临时换人，正式报名请按主办方要求办理。"}
-                </span>
-              </div>
-            )}
-            <div
-              className="tp-scroll"
-              tabIndex={0}
-              aria-label="组队与报名明细，可横向滚动"
-              ref={scroller}
-            >
-              <table className={winter ? "tp-personal" : "tp-group"}>
-                <thead>
-                  <tr>
-                    {winter ? (
-                      <>
-                        <th className="tp-pin">队员</th>
-                        <th>报名状态</th>
-                        <th>参与场次</th>
-                      </>
-                    ) : (
-                      <>
-                        <th className="tp-pin">队伍</th>
-                        <th>队长</th>
-                        <th>队员一</th>
-                        <th>队员二</th>
-                      </>
-                    )}
-                    {rounds.map((r) => (
-                      <th key={r.id} className={r.practice ? "tp-vp" : ""}>
-                        <button
-                          type="button"
-                          disabled={!manager}
-                          title={manager ? "编辑场次" : r.label}
-                          onClick={() => setDialog({ type: "round", round: r })}
-                        >
-                          <span>
-                            {r.practice ? "VP · " : ""}
-                            {r.label} {manager && <EditOutlined />}
-                          </span>
-                          <small>{dateText(r)}</small>
-                        </button>
-                      </th>
-                    ))}
-                    {!winter && <th>备注</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {winter
-                    ? people.map((p) => {
-                        const n = rounds.filter(
-                          (r) => lookup(r, p.id)?.state === "attended",
-                        ).length;
-                        return (
-                          <tr
-                            key={p.id}
-                            className={p.id === current ? "tp-self" : ""}
-                          >
-                            <th scope="row" className="tp-pin">
-                              {p.name}{" "}
-                              {p.id === current && <Tag color="blue">我</Tag>}
-                            </th>
-                            <td>
-                              {events.length
-                                ? events.map((e) => (
-                                    <div key={e}>
-                                      {events.length > 1 && (
-                                        <small>
-                                          {
-                                            b.events.find(
-                                              (v) => v.event_id === e,
-                                            )?.name
-                                          }
-                                        </small>
-                                      )}
-                                      {signup(p.id, e) === "approved" ? (
-                                        <span className="tp-status is-signed">
-                                          已报名
-                                        </span>
-                                      ) : signup(p.id, e) === "pending" ? (
-                                        "待审核"
-                                      ) : (
-                                        "未报名"
-                                      )}
-                                    </div>
-                                  ))
-                                : "—"}
-                            </td>
-                            <td>
-                              <b>{n}</b>{" "}
-                              <span className="tp-muted">
-                                / {rounds.length}
-                              </span>
-                            </td>
-                            {rounds.map((r) => {
-                              const mark = lookup(r, p.id);
-                              const edit =
-                                manager &&
-                                (signup(p.id, r.event_id) === "approved" ||
-                                  !!mark);
-                              return (
-                                <RegistrationCell
-                                  key={r.id}
-                                  row={mark}
-                                  edit={edit}
-                                  open={() =>
-                                    setDialog({
-                                      type: "entry",
-                                      round: r,
-                                      person: p,
-                                      mark,
-                                      edit,
-                                    })
-                                  }
-                                />
-                              );
-                            })}
-                          </tr>
-                        );
-                      })
-                    : shownTeams.map((t) => {
-                        const edit = canEdit(t);
-                        return (
-                          <tr
-                            key={t.id}
-                            className={member(t, current) ? "tp-self" : ""}
-                          >
-                            <th scope="row" className="tp-pin">
-                              <div className="tp-name">{t.name}</div>
-                              {t.english && t.english !== t.name && (
-                                <small className="tp-english">
-                                  {t.english}
-                                </small>
-                              )}
-                              <small className="tp-lineup">
-                                {[t.captain_name, t.first_name, t.second_name]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                              </small>
-                              <div className="tp-actions">
-                                {t.recruiting && (
-                                  <span className="tp-open">招募中</span>
-                                )}
-                                {edit && (
-                                  <button
-                                    onClick={() =>
-                                      setDialog({ type: "team", team: t })
-                                    }
-                                  >
-                                    编辑队伍
-                                  </button>
-                                )}
-                                {t.recruiting && eligible && !assigned && (
-                                  <Popconfirm
-                                    title="确定加入这支队伍？"
-                                    onConfirm={() =>
-                                      save(
-                                        "/teams/" +
-                                          t.id +
-                                          "/enter?version=" +
-                                          t.version,
-                                      )
-                                    }
-                                  >
-                                    <button>加入</button>
-                                  </Popconfirm>
-                                )}
-                                {member(t, current) &&
-                                  t.captain !== current && (
-                                    <Popconfirm
-                                      title="确定退出这支队伍？"
-                                      onConfirm={() =>
-                                        save(
-                                          "/teams/" +
-                                            t.id +
-                                            "/leave?version=" +
-                                            t.version,
-                                        )
-                                      }
-                                    >
-                                      <button>退出</button>
-                                    </Popconfirm>
-                                  )}
-                              </div>
-                            </th>
-                            <td>{t.captain_name}</td>
-                            <td>{t.first_name || "—"}</td>
-                            <td>{t.second_name || "—"}</td>
-                            {rounds.map((r) => {
-                              const mark = lookup(r, t.id);
-                              return (
-                                <RegistrationCell
-                                  key={r.id}
-                                  row={mark}
-                                  edit={edit}
-                                  open={() =>
-                                    setDialog({
-                                      type: "entry",
-                                      round: r,
-                                      team: t,
-                                      mark,
-                                      edit,
-                                    })
-                                  }
-                                />
-                              );
-                            })}
-                            <td className="tp-note">{t.note || "—"}</td>
-                          </tr>
-                        );
-                      })}
-                </tbody>
-              </table>
-            </div>
-            {!visible && (
-              <Empty
-                className="tp-empty"
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  mine || keyword
-                    ? "没有符合条件的记录"
-                    : winter
-                      ? "暂无在队成员"
-                      : "还没有队伍，可以创建本赛季的第一支队伍"
-                }
-              />
-            )}
-            <div className="tp-foot">
-              {winter ? (
-                "报名名单与站内赛事同步，参与场次只统计已确认出勤的场次。"
+            {historic ? (
+              archive.loading ? (
+                <div className="tp-loading">
+                  <Spin />
+                </div>
+              ) : archive.failed ? (
+                <Alert
+                  type="warning"
+                  title="历史赛季加载失败"
+                  action={
+                    <Button size="small" onClick={archive.retry}>
+                      重试
+                    </Button>
+                  }
+                />
               ) : (
                 <>
-                  <span>★ 打星</span>
-                  <span>Au 金牌</span>
-                  <span>Ag 银牌</span>
-                  <span>Cu 铜牌</span>
-                  <span>Fe 优胜奖</span>
-                  <span>数字为队伍排名</span>
-                  <span>本表不改动荣誉墙与积分</span>
+                  <div className="tp-help">
+                    历史阵容 · 按校队参赛记录展示，仅供查阅
+                  </div>
+                  <SeasonLineups rows={past} filtered={mine || !!query} />
                 </>
-              )}
-              {manager && <span>点击场次表头可编辑</span>}
-            </div>
+              )
+            ) : (
+              <>
+                {winter &&
+                  events.map((id) => {
+                    const status = signup(current, id);
+                    return (
+                      <div className="tp-event" key={id}>
+                        <div>
+                          <strong>
+                            {b.events.find((e) => e.event_id === id)?.name ||
+                              "牛客寒假集训营"}
+                          </strong>
+                          <span>
+                            报名截止{" "}
+                            {rounds.find((r) => r.event_id === id)?.deadline ||
+                              "待定"}{" "}
+                            · 北京时间
+                          </span>
+                        </div>
+                        <Link href={eventUrl(id)}>
+                          {status === "approved"
+                            ? "查看我的报名"
+                            : status === "pending"
+                              ? "查看报名进度"
+                              : "前往报名"}{" "}
+                          →
+                        </Link>
+                      </div>
+                    );
+                  })}
+                {!winter && (
+                  <div className="tp-help">
+                    {hasPractice && (
+                      <div className="tp-switch">
+                        <button
+                          type="button"
+                          aria-pressed={!showPractice}
+                          onClick={() => navigate("invite", season, false)}
+                        >
+                          赛事报名
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={showPractice}
+                          onClick={() => navigate("invite", season, true)}
+                        >
+                          VP 训练
+                        </button>
+                      </div>
+                    )}
+                    <span>
+                      {showPractice
+                        ? "点击截图可放大。队长可点击单元格填写训练赛、队排和参赛备注。"
+                        : rankedSeries
+                          ? "各场仅列牛客总榜记录的名次，赛后 VP 见多校备注。"
+                          : "每类比赛每人限一队，每队最多三人。队长点击场次登记进度和临时换人，正式报名请按主办方要求办理。"}
+                    </span>
+                  </div>
+                )}
+                <div
+                  className="tp-scroll"
+                  tabIndex={0}
+                  aria-label="组队与报名明细，可横向滚动"
+                  ref={scroller}
+                >
+                  <AntImage.PreviewGroup>
+                    <table className={winter ? "tp-personal" : "tp-group"}>
+                      <thead>
+                        <tr>
+                          {winter ? (
+                            <>
+                              <th className="tp-pin">队员</th>
+                              <th>报名状态</th>
+                              <th>参与场次</th>
+                            </>
+                          ) : (
+                            <>
+                              <th className="tp-pin">队伍</th>
+                              <th>队长</th>
+                              <th>队员一</th>
+                              <th>队员二</th>
+                              {showNote && (
+                                <th>{summer ? "多校备注" : "备注"}</th>
+                              )}
+                              {rankedSeries && <th>总排名</th>}
+                            </>
+                          )}
+                          {rounds.map((r) => (
+                            <th
+                              key={r.id}
+                              className={r.practice ? "tp-vp" : ""}
+                            >
+                              <button
+                                type="button"
+                                disabled={!manager}
+                                title={manager ? "编辑场次" : r.label}
+                                onClick={() =>
+                                  setDialog({ type: "round", round: r })
+                                }
+                              >
+                                <span>
+                                  {r.practice ? "VP · " : ""}
+                                  {r.label} {manager && <EditOutlined />}
+                                </span>
+                                <small>{dateText(r)}</small>
+                              </button>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {winter
+                          ? people.map((p) => {
+                              const n = rounds.filter(
+                                (r) => lookup(r, p.id)?.state === "attended",
+                              ).length;
+                              return (
+                                <tr
+                                  key={p.id}
+                                  className={p.id === current ? "tp-self" : ""}
+                                >
+                                  <th scope="row" className="tp-pin">
+                                    {p.name}{" "}
+                                    {p.id === current && (
+                                      <Tag color="blue">我</Tag>
+                                    )}
+                                  </th>
+                                  <td>
+                                    {events.length
+                                      ? events.map((e) => (
+                                          <div key={e}>
+                                            {events.length > 1 && (
+                                              <small>
+                                                {
+                                                  b.events.find(
+                                                    (v) => v.event_id === e,
+                                                  )?.name
+                                                }
+                                              </small>
+                                            )}
+                                            {signup(p.id, e) === "approved" ? (
+                                              <span className="tp-status is-signed">
+                                                已报名
+                                              </span>
+                                            ) : signup(p.id, e) ===
+                                              "pending" ? (
+                                              "待审核"
+                                            ) : (
+                                              "未报名"
+                                            )}
+                                          </div>
+                                        ))
+                                      : "—"}
+                                  </td>
+                                  <td>
+                                    <b>{n}</b>{" "}
+                                    <span className="tp-muted">
+                                      / {rounds.length}
+                                    </span>
+                                  </td>
+                                  {rounds.map((r) => {
+                                    const mark = lookup(r, p.id);
+                                    const edit =
+                                      manager &&
+                                      (signup(p.id, r.event_id) ===
+                                        "approved" ||
+                                        !!mark);
+                                    return (
+                                      <RegistrationCell
+                                        key={r.id}
+                                        row={mark}
+                                        edit={edit}
+                                        open={() =>
+                                          setDialog({
+                                            type: "entry",
+                                            round: r,
+                                            person: p,
+                                            mark,
+                                            edit,
+                                          })
+                                        }
+                                      />
+                                    );
+                                  })}
+                                </tr>
+                              );
+                            })
+                          : shownTeams.map((t) => {
+                              const edit = canEdit(t);
+                              return (
+                                <tr
+                                  key={t.id}
+                                  className={
+                                    member(t, current) ? "tp-self" : ""
+                                  }
+                                >
+                                  <th scope="row" className="tp-pin">
+                                    <div className="tp-name">{t.name}</div>
+                                    {t.english && t.english !== t.name && (
+                                      <small className="tp-english">
+                                        {t.english}
+                                      </small>
+                                    )}
+                                    <small className="tp-lineup">
+                                      {[
+                                        t.captain_name,
+                                        t.first_name,
+                                        t.second_name,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(" · ")}
+                                    </small>
+                                    <div className="tp-actions">
+                                      {t.recruiting && (
+                                        <span className="tp-open">招募中</span>
+                                      )}
+                                      {edit && (
+                                        <button
+                                          onClick={() =>
+                                            setDialog({ type: "team", team: t })
+                                          }
+                                        >
+                                          编辑队伍
+                                        </button>
+                                      )}
+                                      {t.recruiting &&
+                                        eligible &&
+                                        !assigned && (
+                                          <Popconfirm
+                                            title="确定加入这支队伍？"
+                                            onConfirm={() =>
+                                              save(
+                                                "/teams/" +
+                                                  t.id +
+                                                  "/enter?version=" +
+                                                  t.version,
+                                              )
+                                            }
+                                          >
+                                            <button>加入</button>
+                                          </Popconfirm>
+                                        )}
+                                      {member(t, current) &&
+                                        t.captain !== current && (
+                                          <Popconfirm
+                                            title="确定退出这支队伍？"
+                                            onConfirm={() =>
+                                              save(
+                                                "/teams/" +
+                                                  t.id +
+                                                  "/leave?version=" +
+                                                  t.version,
+                                              )
+                                            }
+                                          >
+                                            <button>退出</button>
+                                          </Popconfirm>
+                                        )}
+                                    </div>
+                                  </th>
+                                  <td>{t.captain_name}</td>
+                                  <td>{t.first_name || "—"}</td>
+                                  <td>{t.second_name || "—"}</td>
+                                  {showNote && (
+                                    <td className="tp-note">{t.note || "—"}</td>
+                                  )}
+                                  {rankedSeries && (
+                                    <td className="tp-series-place">
+                                      {t.series_rank
+                                        ? "#" + t.series_rank
+                                        : "—"}
+                                    </td>
+                                  )}
+                                  {rounds.map((r) => {
+                                    const mark = lookup(r, t.id);
+                                    return (
+                                      <RegistrationCell
+                                        key={r.id}
+                                        row={mark}
+                                        edit={edit}
+                                        open={() =>
+                                          setDialog({
+                                            type: "entry",
+                                            round: r,
+                                            team: t,
+                                            mark,
+                                            edit,
+                                          })
+                                        }
+                                      />
+                                    );
+                                  })}
+                                </tr>
+                              );
+                            })}
+                      </tbody>
+                    </table>
+                  </AntImage.PreviewGroup>
+                </div>
+                {!visible && (
+                  <Empty
+                    className="tp-empty"
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={
+                      mine || keyword
+                        ? "没有符合条件的记录"
+                        : winter
+                          ? "暂无在队成员"
+                          : "还没有队伍，可以创建本赛季的第一支队伍"
+                    }
+                  />
+                )}
+                <div className="tp-foot">
+                  {winter ? (
+                    "报名名单与站内赛事同步，参与场次只统计已确认出勤的场次。"
+                  ) : rankedSeries ? (
+                    "总排名按牛客多校总榜展示。"
+                  ) : (
+                    <>
+                      <span>★ 打星</span>
+                      <span>Au 金牌</span>
+                      <span>Ag 银牌</span>
+                      <span>Cu 铜牌</span>
+                      <span>Fe 优胜奖</span>
+                      <span>数字为队伍排名</span>
+                      <span>本表不改动荣誉墙与积分</span>
+                    </>
+                  )}
+                  {manager && <span>点击场次表头可编辑</span>}
+                </div>
+              </>
+            )}
           </section>
         )}
         {b && dialog && (
@@ -997,13 +1141,15 @@ function Editor({
               开放空位，允许其他校队成员直接加入
             </Checkbox>
             <label>
-              备注
+              {kind === "summer" ? "多校备注" : "队伍备注"}
               <Input.TextArea
                 name="note"
                 rows={2}
                 maxLength={240}
                 defaultValue={team?.note}
-                placeholder="训练安排、招募要求等"
+                placeholder={
+                  kind === "summer" ? "如电赛赛后 VP" : "训练安排、招募要求等"
+                }
               />
             </label>
           </>
