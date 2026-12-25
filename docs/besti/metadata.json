@@ -2,8 +2,8 @@
   "school": "北京电子科技学院",
   "updatedAt": "2026-12-21",
   "coverage": "已收录 2009—2026 年公开 ICPC / CCPC 成绩；未公开或未被来源收录的奖项可由成员补充核验。",
-  "recordCount": 130,
-  "eventCount": 63,
+  "recordCount": 133,
+  "eventCount": 64,
   "medals": {
     "银牌": 5,
     "铜牌": 4
@@ -11,7 +11,7 @@
   "sourceCounts": {
     "XCPCIO": 110,
     "CPCFinder": 18,
-    "XCPCRating": 128,
+    "XCPCRating": 131,
     "RankLand": 1
   },
   "ratingSnapshot": "2026-11-08T18:05:59.759128+00:00",
@@ -42,11 +42,6 @@
     },
     {
       "id": "icpc__icpc2023__icpc2023srni",
-      "reason": "维护者要求移除该赛事",
-      "teams": 3
-    },
-    {
-      "id": "icpc__icpc2019__icpc2019invitational-nanchang",
       "reason": "维护者要求移除该赛事",
       "teams": 3
     }
@@ -93,7 +88,7 @@
     "银牌": 1,
     "金牌": 1
   },
-  "teamCountsAvailable": 130,
+  "teamCountsAvailable": 133,
   "unofficialRecords": 8,
   "equivalentAwardUnconfirmed": [],
   "recognitionSource": "校队获奖统计与积分规则（2026-12-22 更新）",
