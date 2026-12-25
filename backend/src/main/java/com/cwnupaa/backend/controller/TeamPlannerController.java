@@ -1,0 +1,325 @@
+package com.cwnupaa.backend.controller;
+
+import com.cwnupaa.backend.common.Result;
+import com.cwnupaa.backend.service.ForumImageService;
+import com.cwnupaa.backend.utils.BestiRecordPolicy;
+import com.cwnupaa.backend.utils.SecurityUtils;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDate;
+import java.util.*;
+
+import static org.springframework.http.HttpStatus.*;
+
+/** Internal season worksheets. No write path into official event signups, awards or user roles. */
+@RestController
+@RequestMapping("/team-space/planner")
+public class TeamPlannerController {
+    private final JdbcTemplate db;
+    public TeamPlannerController(JdbcTemplate db) { this.db = db; }
+
+    static final Set<String> KINDS = Set.of("winter", "summer", "invite", "online", "regional");
+    static final Set<String> STATES = Set.of("applied", "signed", "wildcard", "star", "skip", "attended", "absent");
+    static final Set<String> AWARDS = Set.of("", "Au", "Ag", "Cu", "Fe");
+    record Person(long id, String name, boolean captain) {}
+    record Access(long id, boolean manager, Map<Long, Person> members) {}
+    public record Team(Long id, int version, int season, String kind, String name, String english,
+                       Long captain, Long first, Long second, boolean recruiting, String note) {}
+    public record Round(Long id, int version, int season, String kind, String label,
+                        LocalDate starts, LocalDate ends, boolean practice, Long eventId) {}
+    public record Mark(long roundId, Long teamId, Long personalId, int version, String state,
+                       Integer ranking, String award, String note, String practiceName, boolean removeImage) {}
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Result<String>> error(ResponseStatusException e) {
+        return ResponseEntity.status(e.getStatusCode()).cacheControl(CacheControl.noStore())
+            .body(Result.error(e.getStatusCode().value(), e.getReason()));
+    }
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ResponseEntity<Result<String>> duplicate() {
+        return error(new ResponseStatusException(CONFLICT, "队名或场次重复，请刷新后检查"));
+    }
+    static void check(boolean pass, HttpStatus status, String message) {
+        if (!pass) throw new ResponseStatusException(status, message);
+    }
+    static String text(String value, int limit, boolean required) {
+        String v = Objects.toString(value, "").strip();
+        check(!required || !v.isBlank(), BAD_REQUEST, "请填写必填信息");
+        check(v.length() <= limit && v.indexOf('\0') < 0, BAD_REQUEST, "文字过长或含有无效字符");
+        return v;
+    }
+    static void scope(int year, String kind) {
+        check(year >= 2000 && year <= 2100 && kind != null && KINDS.contains(kind), BAD_REQUEST, "赛季或比赛类别有误");
+    }
+    private Access access(HttpServletRequest request) {
+        var u = SecurityUtils.currentUser(request);
+        check(u != null && u.getUserId() != null, UNAUTHORIZED, "请先登录");
+        check("normal".equals(u.getAccountStatus()), FORBIDDEN, "账号尚未通过认证或已停用");
+        boolean admin = SecurityUtils.hasPermission(u,"manage_user") || SecurityUtils.hasPermission(u,"manage_sys");
+        LocalDate today = BestiRecordPolicy.today();
+        Map<Long,Person> members = new LinkedHashMap<>();
+        db.query("""
+            SELECT u.user_id, COALESCE(NULLIF(u.real_name,''),NULLIF(m.real_name,''),u.user_name) AS name,
+                   m.term,m.start_date,m.end_date,m.position
+            FROM association_member m JOIN users u ON u.user_id=m.user_id
+            WHERE m.department='ACM 校队' AND m.position IN ('校队队长','队员') AND u.account_status='normal'
+            ORDER BY m.sort_order, u.user_id
+            """, rs -> {
+                var term=BestiRecordPolicy.termDates(rs.getString("term"));
+                var start=rs.getObject("start_date",LocalDate.class);
+                var end=rs.getObject("end_date",LocalDate.class);
+                if (!"current".equals(BestiRecordPolicy.positionStatus(start==null?term[0]:start,end==null?term[1]:end,today))) return;
+                long id=rs.getLong("user_id");
+                boolean captain="校队队长".equals(rs.getString("position"));
+                if (captain || !members.containsKey(id)) members.put(id,new Person(id,rs.getString("name"),captain));
+            });
+        Person me=members.get(u.getUserId());
+        check(me!=null || admin, FORBIDDEN, "仅限现役校队成员和校队管理员访问");
+        return new Access(u.getUserId(),admin || me.captain(), members);
+    }
+    static void manager(Access a) { check(a.manager(),FORBIDDEN,"仅校队队长和管理员可管理比赛场次"); }
+    static void editable(Access a, Map<String,Object> t) {
+        check(a.manager() || Objects.equals(t.get("captain"), a.id()), FORBIDDEN, "仅本队队长、校队队长或管理员可修改");
+    }
+    private Map<String,Object> lock(String type,long id) {
+        var rows=db.queryForList("SELECT * FROM besti_plan_"+type+" WHERE id=? FOR UPDATE",id);
+        check(!rows.isEmpty(), NOT_FOUND, "记录已移除，请刷新");
+        return rows.getFirst();
+    }
+    static void revision(Map<String,Object> row,int version) {
+        check((row==null?0:((Number)row.get("version")).intValue())==version,CONFLICT,"记录已更新，请刷新后重试");
+    }
+
+    @GetMapping
+    public ResponseEntity<Result<?>> view(HttpServletRequest request,@RequestParam int season) {
+        Access a=access(request);
+        scope(season,"winter");
+        var rounds=db.queryForList("""
+            SELECT r.id,r.kind,r.label,r.practice,r.event_id,r.version,
+                   to_char(r.starts,'YYYY-MM-DD') AS starts,to_char(r.ends,'YYYY-MM-DD') AS ends,
+                   to_char(e.signup_end,'YYYY-MM-DD HH24:MI') AS deadline
+            FROM besti_plan_round r LEFT JOIN event e ON r.event_id=e.event_id
+            WHERE r.season=? ORDER BY r.starts NULLS LAST,r.sort_order,r.id
+            """,season);
+        var teams=db.queryForList("SELECT * FROM besti_plan_team WHERE season=? ORDER BY id",season);
+        var marks=db.queryForList("""
+            SELECT p.round_id,p.team_id,p.personal_id,p.state,p.ranking,p.award,p.note,p.practice_name,p.image_id,p.version
+            FROM besti_plan_entry p JOIN besti_plan_round r ON r.id=p.round_id WHERE r.season=?
+            """,season);
+        var signups=db.queryForList("""
+            SELECT DISTINCT p.event_id,p.user_id,p.status
+            FROM signup_personal p JOIN event e ON e.event_id=p.event_id
+            JOIN besti_plan_round r ON r.event_id=e.event_id
+            WHERE r.season=? AND r.kind='winter' AND p.status IN ('approved','pending')
+              AND e.signup_mode='squad' AND e.type='NOWCODER' AND e.is_team=0
+            """,season);
+        var events=db.queryForList("""
+            SELECT event_id,name FROM event WHERE signup_mode='squad' AND type='NOWCODER' AND is_team=0
+            AND status=1 ORDER BY event_start DESC
+            """);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).varyBy("Cookie")
+            .body(Result.success(Map.of("me",a.id(),"manager",a.manager(),"people",a.members().values(),
+                "teams",teams,"rounds",rounds,"entries",marks,"signups",signups,"events",events,
+                "seasons",db.queryForList("SELECT season FROM besti_plan_team UNION SELECT season FROM besti_plan_round ORDER BY season DESC",Integer.class))));
+    }
+
+    private void lockSeason(int year,String kind) {
+        db.queryForList("SELECT pg_advisory_xact_lock(?,?)", 761000+year,kind.hashCode());
+    }
+    static String memberName(Access a,Long id,Map<String,Object> old,String field) {
+        if (id!=null && a.members().containsKey(id)) return a.members().get(id).name();
+        String key=field.equals("captain")?field:field+"_id";
+        if (old!=null && Objects.equals(old.get(key),id)) return Objects.toString(old.get(field+"_name"),"");
+        check(id==null,BAD_REQUEST,"仅可选择当前在队成员");
+        return "";
+    }
+    @PostMapping("/teams")
+    @Transactional
+    public Result<?> team(HttpServletRequest request,@RequestBody Team t) {
+        Access a=access(request);
+        scope(t.season(),t.kind());
+        check(!"winter".equals(t.kind()),BAD_REQUEST,"寒假赛按个人登记");
+        lockSeason(t.season(),t.kind());
+        var old=t.id()==null?null:lock("team",t.id());
+        if (old!=null) {
+            editable(a,old);
+            check(t.kind().equals(old.get("kind")) && t.season()==((Number)old.get("season")).intValue(),BAD_REQUEST,"不能更改赛季或类别");
+        } else check(a.manager() || Objects.equals(t.captain(),a.id()),FORBIDDEN,"请以本人身份创建队伍");
+        revision(old,t.version());
+        check(t.captain()!=null || old!=null && old.get("captain")==null && a.manager(),BAD_REQUEST,"请选择队长");
+        String captain=memberName(a,t.captain(),old,"captain"), first=memberName(a,t.first(),old,"first"), second=memberName(a,t.second(),old,"second");
+        Set<Long> ids=new HashSet<>();
+        for (Long id:Arrays.asList(t.captain(),t.first(),t.second())) {
+            if (id==null) continue;
+            check(ids.add(id),BAD_REQUEST,"同一人不能重复占用席位");
+            check(db.queryForList("""
+                SELECT id FROM besti_plan_team WHERE season=? AND kind=? AND id<>?
+                AND ? IN (captain,first_id,second_id)
+                """,t.season(),t.kind(),t.id()==null?0:t.id(),id).isEmpty(),CONFLICT,"队员已在本赛季该类别的其他队伍，请先调整阵容");
+        }
+        String name=text(t.name(),90,true),english=text(t.english(),120,false),note=text(t.note(),240,false);
+        boolean open=t.recruiting() && (first.isEmpty() || second.isEmpty());
+        if(old==null) return Result.success(db.queryForObject("""
+            INSERT INTO besti_plan_team(season,kind,name,english,captain,captain_name,first_id,first_name,second_id,second_name,note,recruiting)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id
+            """,Long.class,t.season(),t.kind(),name,english,t.captain(),captain,t.first(),first,t.second(),second,note,open));
+        db.update("""
+            UPDATE besti_plan_team SET name=?,english=?,captain=?,captain_name=?,first_id=?,first_name=?,second_id=?,second_name=?,
+                note=?,recruiting=?,version=version+1 WHERE id=?
+            """,name,english,t.captain(),captain,t.first(),first,t.second(),second,note,open,t.id());
+        return Result.success(t.id());
+    }
+    @PostMapping("/teams/{id}/{action:enter|leave}")
+    @Transactional
+    public Result<?> change(HttpServletRequest request,@PathVariable long id,@PathVariable String action,@RequestParam int version) {
+        Access a=access(request);
+        Person me=a.members().get(a.id());
+        check(me!=null,FORBIDDEN,"仅现役成员可加入队伍");
+        var hint=db.queryForList("SELECT season,kind FROM besti_plan_team WHERE id=?",id);
+        check(!hint.isEmpty(),NOT_FOUND,"队伍不存在");
+        int year=((Number)hint.getFirst().get("season")).intValue();
+        String kind=(String)hint.getFirst().get("kind");
+        lockSeason(year,kind);
+        var team=lock("team",id);
+        revision(team,version);
+        boolean enter="enter".equals(action);
+        boolean one;
+        if (enter) {
+            check(Boolean.TRUE.equals(team.get("recruiting")),CONFLICT,"该队暂未招募");
+            check(db.queryForList("SELECT id FROM besti_plan_team WHERE season=? AND kind=? AND ? IN (captain,first_id,second_id)",year,kind,a.id()).isEmpty(),CONFLICT,"你已加入同组其他队伍");
+            one="".equals(team.get("first_name"));
+            check(one || "".equals(team.get("second_name")),CONFLICT,"队伍已满");
+        } else {
+            one=Objects.equals(a.id(),team.get("first_id"));
+            check(one || Objects.equals(a.id(),team.get("second_id")),FORBIDDEN,"队长请先移交队伍，其他人仅可退出自己的席位");
+        }
+        String field=one?"first":"second";
+        boolean open=enter && "".equals(team.get(one?"second_name":"first_name"));
+        db.update("UPDATE besti_plan_team SET "+field+"_id=?,"+field+"_name=?,recruiting=?,version=version+1 WHERE id=?",
+            enter?a.id():null,enter?me.name():"",open,id);
+        return Result.success(id);
+    }
+
+    @PostMapping("/rounds")
+    @Transactional
+    public Result<?> round(HttpServletRequest request,@RequestBody Round r) {
+        manager(access(request));
+        scope(r.season(),r.kind());
+        check(r.ends()==null || r.starts()!=null && !r.ends().isBefore(r.starts()),BAD_REQUEST,"请检查比赛日期");
+        check(!r.practice() || "invite".equals(r.kind()),BAD_REQUEST,"此类别不支持 VP 场次");
+        String label=text(r.label(),60,true);
+        if ("winter".equals(r.kind())) {
+            check(r.eventId()!=null && !db.queryForList("""
+                SELECT 1 FROM event WHERE event_id=? AND type='NOWCODER' AND is_team=0
+                AND signup_mode='squad' AND status=1
+                """,r.eventId()).isEmpty(),BAD_REQUEST,"请选择已发布的牛客个人报名赛事");
+        } else check(r.eventId()==null,BAD_REQUEST,"多人比赛请按队伍登记");
+        lockSeason(r.season(),r.kind());
+        var old=r.id()==null?null:lock("round",r.id());
+        revision(old,r.version());
+        if(old==null) return Result.success(db.queryForObject("""
+            INSERT INTO besti_plan_round(season,kind,label,starts,ends,practice,event_id)
+            VALUES(?,?,?,?,?,?,?) RETURNING id
+            """,Long.class,r.season(),r.kind(),label,r.starts(),r.ends(),r.practice(),r.eventId()));
+        check(r.kind().equals(old.get("kind")) && r.season()==((Number)old.get("season")).intValue(),BAD_REQUEST,"不能更改赛季或类别");
+        if (!Objects.equals(old.get("event_id"),r.eventId()) || !Objects.equals(old.get("practice"),r.practice()))
+            empty("round",r.id());
+        db.update("UPDATE besti_plan_round SET label=?,starts=?,ends=?,practice=?,event_id=?,version=version+1 WHERE id=?",
+            label,r.starts(),r.ends(),r.practice(),r.eventId(),r.id());
+        return Result.success(r.id());
+    }
+    private void empty(String type,long id) {
+        check(db.queryForList("SELECT 1 FROM besti_plan_entry WHERE "+type+"_id=? LIMIT 1",id).isEmpty(),CONFLICT,"已有登记，请先清空对应的记录");
+    }
+    @DeleteMapping("/{table:teams|rounds}/{id}")
+    @Transactional
+    public Result<?> delete(HttpServletRequest request,@PathVariable String table,@PathVariable long id,@RequestParam int version) {
+        Access a=access(request);
+        String type="teams".equals(table)?"team":"round";
+        var row=lock(type,id);
+        if ("team".equals(type)) editable(a,row); else manager(a);
+        revision(row,version);
+        empty(type,id);
+        db.update("DELETE FROM besti_plan_"+type+" WHERE id=?",id);
+        return Result.success(id);
+    }
+
+    @PostMapping(value="/entries",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public Result<?> mark(HttpServletRequest request,@RequestPart("payload") Mark m,
+                          @RequestPart(value="image",required=false) MultipartFile file) {
+        Access a=access(request);
+        var r=lock("round",m.roundId());
+        boolean winter="winter".equals(r.get("kind"));
+        String state=text(m.state(),12,false), award=text(m.award(),12,false);
+        String note=text(m.note(),240,false), practice=text(m.practiceName(),100,false);
+        boolean clear=state.isEmpty(), vp=Boolean.TRUE.equals(r.get("practice"));
+        check(clear || STATES.contains(state),BAD_REQUEST,"登记状态无效");
+        check(AWARDS.contains(award) && (m.ranking()==null || m.ranking()>0),BAD_REQUEST,"请检查名次和奖牌");
+        check(vp || practice.isEmpty(),BAD_REQUEST,"仅 VP 可填写训练赛名称");
+        if(winter) {
+            manager(a);
+            check(m.teamId()==null && m.personalId()!=null,BAD_REQUEST,"请选择个人");
+            check(clear || a.members().containsKey(m.personalId()) && r.get("event_id")!=null && !db.queryForList("""
+                SELECT 1 FROM signup_personal WHERE event_id=? AND user_id=? AND status='approved' FOR SHARE
+                """,r.get("event_id"),m.personalId()).isEmpty(),CONFLICT,"仅可为已确认报名的队员记录出勤");
+            check(clear || ("attended".equals(state) || "absent".equals(state)) && m.ranking()==null && award.isEmpty(),
+                BAD_REQUEST,"寒假赛只记录出勤");
+        } else {
+            check(m.teamId()!=null && m.personalId()==null,BAD_REQUEST,"请选择队伍");
+            var t=lock("team",m.teamId());
+            editable(a,t);
+            check(r.get("season").equals(t.get("season")) && r.get("kind").equals(t.get("kind")),BAD_REQUEST,"队伍与场次不匹配");
+            check(!"absent".equals(state),BAD_REQUEST,"请选择队伍参赛状态");
+            check(clear || Set.of("signed","star","attended").contains(state) || m.ranking()==null && award.isEmpty(),
+                BAD_REQUEST,"未参赛时不能登记名次和奖牌");
+        }
+        var rows=db.queryForList("""
+            SELECT id,version FROM besti_plan_entry WHERE round_id=? AND (team_id=? OR personal_id=?) FOR UPDATE
+            """,m.roundId(),m.teamId(),m.personalId());
+        var old=rows.isEmpty()?null:rows.getFirst();
+        revision(old,m.version());
+        if (clear) {
+            if (old!=null) db.update("DELETE FROM besti_plan_entry WHERE id=?",old.get("id"));
+            return Result.success(0);
+        }
+        Object id;
+        if(old==null) {
+            id=db.queryForObject("""
+                INSERT INTO besti_plan_entry(round_id,team_id,personal_id,state,ranking,award,note,practice_name,updated_by)
+                VALUES (?,?,?,?,?,?,?,?,?) RETURNING id
+                """,Long.class,m.roundId(),m.teamId(),m.personalId(),state,m.ranking(),award,note,practice,a.id());
+        } else {
+            id=old.get("id");
+            db.update("""
+                UPDATE besti_plan_entry SET state=?,ranking=?,award=?,note=?,practice_name=?,updated_by=?,updated_at=now(),version=version+1 WHERE id=?
+                """,state,m.ranking(),award,note,practice,a.id(),id);
+        }
+        if(file!=null && !file.isEmpty()) {
+            var image=ForumImageService.normalize(file);
+            db.update("UPDATE besti_plan_entry SET image_id=?,media_type=?,image_data=? WHERE id=?",
+                UUID.randomUUID(),image.mediaType(),image.bytes(),id);
+        } else if(m.removeImage()) {
+            db.update("UPDATE besti_plan_entry SET image_id=NULL,media_type=NULL,image_data=NULL WHERE id=?",id);
+        }
+        return Result.success(id);
+    }
+
+    @GetMapping("/images/{id}")
+    public ResponseEntity<byte[]> image(HttpServletRequest request,@PathVariable UUID id) {
+        access(request);
+        var images=db.query("SELECT media_type,image_data FROM besti_plan_entry WHERE image_id=?",
+            (rs,n)->new ForumImageService.Image(rs.getString(1),rs.getBytes(2)),id);
+        check(!images.isEmpty(),NOT_FOUND,"截图不存在");
+        var image=images.getFirst();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).varyBy("Cookie")
+            .header("X-Content-Type-Options","nosniff").contentType(MediaType.parseMediaType(image.mediaType())).body(image.bytes());
+    }
+}

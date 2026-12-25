@@ -1,0 +1,1225 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Empty,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Select,
+  Spin,
+  Tag,
+  message,
+} from "antd";
+import {
+  CalendarOutlined,
+  PlusOutlined,
+  SearchOutlined,
+  ReloadOutlined,
+  TeamOutlined,
+  UserOutlined,
+  EditOutlined,
+  LockOutlined,
+  PictureOutlined,
+} from "@ant-design/icons";
+import { readStoredUser } from "@/utils/auth";
+import SiteHeader from "../components/SiteHeader";
+import { teamApi, teamError } from "@/lib/besti";
+import "./planner.css";
+
+const categories = {
+  winter: "牛客寒假",
+  summer: "牛客暑假",
+  invite: "邀请赛 / 市赛",
+  online: "网络赛",
+  regional: "区域赛",
+};
+type Kind = keyof typeof categories;
+type Person = { id: number; name: string; captain: boolean };
+type Team = {
+  id: number;
+  version: number;
+  kind: Kind;
+  name: string;
+  english: string;
+  captain: number | null;
+  captain_name: string;
+  first_id: number | null;
+  first_name: string;
+  second_id: number | null;
+  second_name: string;
+  note: string;
+  recruiting: boolean;
+};
+type Round = {
+  id: number;
+  version: number;
+  kind: Kind;
+  label: string;
+  starts: string | null;
+  ends: string | null;
+  practice: boolean;
+  event_id: number | null;
+  deadline: string | null;
+};
+type Mark = {
+  round_id: number;
+  team_id: number | null;
+  personal_id: number | null;
+  state: string;
+  ranking: number | null;
+  award: string;
+  note: string;
+  practice_name: string;
+  image_id: string | null;
+  version: number;
+};
+type Board = {
+  me: number;
+  manager: boolean;
+  people: Person[];
+  teams: Team[];
+  rounds: Round[];
+  entries: Mark[];
+  seasons: number[];
+  signups: { event_id: number; user_id: number; status: string }[];
+  events: { event_id: number; name: string }[];
+};
+type Dialog =
+  | { type: "team"; team?: Team }
+  | { type: "round"; practice?: boolean; round?: Round }
+  | {
+      type: "entry";
+      round: Round;
+      mark?: Mark;
+      team?: Team;
+      person?: Person;
+      edit: boolean;
+    };
+const states: Record<string, string> = {
+  applied: "申请中",
+  signed: "已报名",
+  wildcard: "申请外卡",
+  star: "打星",
+  skip: "不参加",
+  attended: "已参加",
+  absent: "缺席",
+};
+const medals: Record<string, string> = {
+  Au: "金牌",
+  Ag: "银牌",
+  Cu: "铜牌",
+  Fe: "优胜奖",
+};
+const teamStates = [
+  "applied",
+  "signed",
+  "wildcard",
+  "star",
+  "skip",
+  "attended",
+];
+const ranked = (state: string) =>
+  ["signed", "star", "attended"].includes(state);
+const eventUrl = (id: number) => "/contest/signup/" + id;
+const imageUrl = (id: string) => "/api/team-space/planner/images/" + id;
+const member = (t: Team, id: number) =>
+  [t.captain, t.first_id, t.second_id].includes(id);
+const dateText = (r: Round) =>
+  r.starts
+    ? r.starts.slice(5).replace("-", ".") +
+      (r.ends && r.ends !== r.starts
+        ? " – " + r.ends.slice(5).replace("-", ".")
+        : "")
+    : "日期待定";
+const seasonLabel = (y: number) => y + " – " + (y + 1) + " 赛季";
+const statusText = (mark: Mark) =>
+  [
+    mark.practice_name,
+    states[mark.state],
+    mark.ranking ? "第 " + mark.ranking + " 名" : "",
+    medals[mark.award],
+    mark.note,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+function RegistrationCell({
+  row,
+  edit,
+  open,
+}: {
+  row?: Mark;
+  edit: boolean;
+  open: () => void;
+}) {
+  return (
+    <td className="tp-mark">
+      <button
+        type="button"
+        disabled={!edit && !row}
+        onClick={open}
+        title={row ? statusText(row) : edit ? "点击登记" : "未登记"}
+        aria-label={row ? statusText(row) : edit ? "登记" : "未登记"}
+      >
+        {row ? (
+          <>
+            {row.practice_name && <small>{row.practice_name}</small>}
+            <span
+              className={
+                "tp-status is-" +
+                row.state +
+                (row.award ? " award-" + row.award : "")
+              }
+            >
+              {row.state === "star" && "★ "}
+              {medals[row.award] || states[row.state]}
+              {row.ranking && " #" + row.ranking}
+            </span>
+            {row.note && <small>{row.note}</small>}
+            {row.image_id && <PictureOutlined aria-label="有截图" />}
+          </>
+        ) : (
+          <span className="tp-blank">{edit ? "+" : "—"}</span>
+        )}
+      </button>
+    </td>
+  );
+}
+
+export default function Planner() {
+  const [board, setBoard] = useState<Board>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [kind, setKind] = useState<Kind>("winter");
+  const [season, setSeason] = useState(2026);
+  const [vp, setVp] = useState(false);
+  const [mine, setMine] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [dialog, setDialog] = useState<Dialog>();
+  const [saving, setSaving] = useState(false);
+  const [api, holder] = message.useMessage();
+  const firstLoad = useRef(true);
+  const generation = useRef(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const refresh = useCallback(async () => {
+    const key = ++generation.current;
+    setLoading(true);
+    try {
+      const b = await teamApi<Board>("/planner?season=" + season);
+      if (key === generation.current) {
+        if (
+          firstLoad.current &&
+          !new URLSearchParams(window.location.search).has("season")
+        ) {
+          firstLoad.current = false;
+          const latest = b.seasons[0];
+          if (latest && latest !== season) {
+            setSeason(latest);
+            return;
+          }
+        }
+        firstLoad.current = false;
+        setBoard(b);
+        setError("");
+      }
+    } catch (e) {
+      if (key === generation.current) {
+        setError(teamError(e));
+        setBoard(undefined);
+        setDialog(undefined);
+      }
+    } finally {
+      if (key === generation.current) setLoading(false);
+    }
+  }, [season]);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const selected = query.get("tab") as Kind;
+    if (Object.hasOwn(categories, selected)) setKind(selected);
+    const y = Number(query.get("season"));
+    if (Number.isInteger(y) && y >= 2000 && y <= 2100) setSeason(y);
+  }, []);
+  useEffect(() => {
+    let previous = readStoredUser()?.userId;
+    void refresh();
+    const reset = () => {
+      const userId = readStoredUser()?.userId;
+      // A 401 also fires this event. Never fetch again on logout.
+      if (!userId) {
+        previous = undefined;
+        generation.current++;
+        setBoard(undefined);
+        setDialog(undefined);
+        setLoading(false);
+        setError("请登录校队成员账号后查看组队与报名。");
+        return;
+      }
+      // Session heartbeats should not interrupt an in-progress edit.
+      if (userId !== previous) {
+        setBoard(undefined);
+        setDialog(undefined);
+        previous = userId;
+      }
+      void refresh();
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "user_info" || e.key === null) reset();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("auth-state-change", reset);
+    return () => {
+      generation.current++;
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("auth-state-change", reset);
+    };
+  }, [refresh]);
+  function navigate(k: Kind, y: number) {
+    if (y !== season) {
+      setBoard(undefined);
+      setLoading(true);
+      setSeason(y);
+    }
+    scroller.current?.scrollTo(0, 0);
+    setKind(k);
+    setVp(false);
+    setKeyword("");
+    setMine(false);
+    window.history.replaceState(
+      null,
+      "",
+      "/team-planner?season=" + y + "&tab=" + k,
+    );
+  }
+  async function save(path: string, data?: unknown, method = "POST") {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await teamApi("/planner" + path, method, data);
+      setDialog(undefined);
+      api.success("已更新");
+      await refresh();
+    } catch (e) {
+      api.error(teamError(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const winter = kind === "winter";
+  const b = board;
+  const all = b?.rounds.filter((r) => r.kind === kind) || [];
+  const hasPractice = kind === "invite" && all.some((r) => r.practice);
+  const showPractice = hasPractice && vp;
+  const rounds = all.filter((r) => r.practice === showPractice);
+  const events = [
+    ...new Set(
+      rounds.map((r) => r.event_id).filter((id): id is number => id !== null),
+    ),
+  ];
+  const teams = b?.teams.filter((t) => t.kind === kind) || [];
+  const current = b?.me || 0;
+  const eligible = b?.people.some((p) => p.id === current);
+  const assigned = teams.some((t) => member(t, current));
+  const manager = !!b?.manager;
+  const canEdit = (t: Team) => manager || t.captain === current;
+  const query = keyword.toLowerCase().trim();
+  const match = (...s: string[]) => s.join(" ").toLowerCase().includes(query);
+  const shownTeams = teams.filter(
+    (t) =>
+      (!mine || member(t, current)) &&
+      match(
+        t.name,
+        t.english,
+        t.captain_name,
+        t.first_name,
+        t.second_name,
+        t.note,
+      ),
+  );
+  const signup = (id: number, e: number | null) =>
+    b?.signups.find((x) => x.user_id === id && x.event_id === e)?.status;
+  const confirmed = (id: number) =>
+    events.some((e) => signup(id, e) === "approved");
+  const people =
+    b?.people.filter((p) => (!mine || p.id === current) && match(p.name)) || [];
+  const marks = new Map(
+    b?.entries.map((m) => [m.round_id + "-" + (m.team_id ?? m.personal_id), m]),
+  );
+  const lookup = (r: Round, id: number) => marks.get(r.id + "-" + id);
+  const years = [...new Set([...(b?.seasons || []), season, 2026])].sort(
+    (a, z) => z - a,
+  );
+  if (manager && years[0] < 2100) years.unshift(years[0] + 1);
+  const visible = winter ? people.length : shownTeams.length;
+  const stats = winter
+    ? (b?.people.filter((p) => confirmed(p.id)).length || 0) +
+      " / " +
+      (b?.people.length || 0) +
+      " 人已报名"
+    : teams.length +
+      " 支队伍 · " +
+      teams.filter((t) => t.recruiting).length +
+      " 支招募中";
+  return (
+    <>
+      <SiteHeader />
+      {holder}
+      <main className="content-page-shell tp">
+        <div className="tp-heading">
+          <div>
+            <div className="tp-kicker">
+              <LockOutlined /> 校队内部
+            </div>
+            <h1>组队与报名</h1>
+          </div>
+          {b && (
+            <div className="tp-controls">
+              <Select
+                aria-label="赛季"
+                value={season}
+                style={{ width: 177 }}
+                onChange={(y) => navigate(kind, y)}
+                options={years.map((y) => ({
+                  value: y,
+                  label: seasonLabel(y),
+                }))}
+              />
+              <Button
+                aria-label="刷新"
+                title="刷新"
+                icon={<ReloadOutlined />}
+                loading={loading}
+                onClick={refresh}
+              />
+            </div>
+          )}
+        </div>
+        {error && (
+          <Alert
+            type="info"
+            showIcon
+            title={error}
+            description={
+              <div className="tp-controls">
+                <Link href="/login">登录账号</Link>
+                <Link href="/join-team">申请入队</Link>
+                <Button size="small" onClick={refresh}>
+                  重试
+                </Button>
+              </div>
+            }
+          />
+        )}
+        {!b && loading && (
+          <div className="tp-loading">
+            <Spin size="large" />
+          </div>
+        )}
+        {b && (
+          <section className="tp-card">
+            <nav aria-label="比赛类别" className="tp-tabs">
+              {(Object.keys(categories) as Kind[]).map((k) => (
+                <button
+                  type="button"
+                  key={k}
+                  aria-pressed={kind === k}
+                  onClick={() => navigate(k, season)}
+                >
+                  {k === "winter" ? <UserOutlined /> : <TeamOutlined />}
+                  {categories[k]}{" "}
+                  <small>{k === "winter" ? "单人" : "多人"}</small>
+                </button>
+              ))}
+            </nav>
+            <div className="tp-toolbar">
+              <div className="tp-summary">
+                <h2>{categories[kind]}</h2>
+                <span>{stats}</span>
+              </div>
+              <div className="tp-controls">
+                <Input
+                  aria-label="搜索"
+                  placeholder={winter ? "搜索姓名" : "搜索队名或队员"}
+                  prefix={<SearchOutlined />}
+                  allowClear
+                  className="tp-search"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                />
+                <Checkbox
+                  checked={mine}
+                  onChange={(e) => setMine(e.target.checked)}
+                >
+                  只看我的
+                </Checkbox>
+                {manager && (
+                  <Button
+                    icon={<CalendarOutlined />}
+                    onClick={() =>
+                      setDialog({ type: "round", practice: showPractice })
+                    }
+                  >
+                    添加场次
+                  </Button>
+                )}
+                {!winter && (manager || (eligible && !assigned)) && (
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => setDialog({ type: "team" })}
+                  >
+                    创建队伍
+                  </Button>
+                )}
+              </div>
+            </div>
+            {winter &&
+              events.map((id) => {
+                const status = signup(current, id);
+                return (
+                  <div className="tp-event" key={id}>
+                    <div>
+                      <strong>
+                        {b.events.find((e) => e.event_id === id)?.name ||
+                          "牛客寒假集训营"}
+                      </strong>
+                      <span>
+                        报名截止{" "}
+                        {rounds.find((r) => r.event_id === id)?.deadline ||
+                          "待定"}{" "}
+                        · 北京时间
+                      </span>
+                    </div>
+                    <Link href={eventUrl(id)}>
+                      {status === "approved"
+                        ? "查看我的报名"
+                        : status === "pending"
+                          ? "查看报名进度"
+                          : "前往报名"}{" "}
+                      →
+                    </Link>
+                  </div>
+                );
+              })}
+            {!winter && (
+              <div className="tp-help">
+                {hasPractice && (
+                  <div className="tp-switch">
+                    <button
+                      type="button"
+                      aria-pressed={!showPractice}
+                      onClick={() => {
+                        setVp(false);
+                        scroller.current?.scrollTo(0, 0);
+                      }}
+                    >
+                      赛事报名
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={showPractice}
+                      onClick={() => {
+                        setVp(true);
+                        scroller.current?.scrollTo(0, 0);
+                      }}
+                    >
+                      VP 训练
+                    </button>
+                  </div>
+                )}
+                <span>
+                  {showPractice
+                    ? "队长可按周填写训练赛名称、队伍排名和截图。当周有线下比赛，可在备注中填写参赛人数。"
+                    : "每类比赛每人限一队，每队最多三人。队长点击场次登记进度和临时换人，正式报名请按主办方要求办理。"}
+                </span>
+              </div>
+            )}
+            <div
+              className="tp-scroll"
+              tabIndex={0}
+              aria-label="组队与报名明细，可横向滚动"
+              ref={scroller}
+            >
+              <table className={winter ? "tp-personal" : "tp-group"}>
+                <thead>
+                  <tr>
+                    {winter ? (
+                      <>
+                        <th className="tp-pin">队员</th>
+                        <th>报名状态</th>
+                        <th>参与场次</th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="tp-pin">队伍</th>
+                        <th>队长</th>
+                        <th>队员一</th>
+                        <th>队员二</th>
+                      </>
+                    )}
+                    {rounds.map((r) => (
+                      <th key={r.id} className={r.practice ? "tp-vp" : ""}>
+                        <button
+                          type="button"
+                          disabled={!manager}
+                          title={manager ? "编辑场次" : r.label}
+                          onClick={() => setDialog({ type: "round", round: r })}
+                        >
+                          <span>
+                            {r.practice ? "VP · " : ""}
+                            {r.label} {manager && <EditOutlined />}
+                          </span>
+                          <small>{dateText(r)}</small>
+                        </button>
+                      </th>
+                    ))}
+                    {!winter && <th>备注</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {winter
+                    ? people.map((p) => {
+                        const n = rounds.filter(
+                          (r) => lookup(r, p.id)?.state === "attended",
+                        ).length;
+                        return (
+                          <tr
+                            key={p.id}
+                            className={p.id === current ? "tp-self" : ""}
+                          >
+                            <th scope="row" className="tp-pin">
+                              {p.name}{" "}
+                              {p.id === current && <Tag color="blue">我</Tag>}
+                            </th>
+                            <td>
+                              {events.length
+                                ? events.map((e) => (
+                                    <div key={e}>
+                                      {events.length > 1 && (
+                                        <small>
+                                          {
+                                            b.events.find(
+                                              (v) => v.event_id === e,
+                                            )?.name
+                                          }
+                                        </small>
+                                      )}
+                                      {signup(p.id, e) === "approved" ? (
+                                        <span className="tp-status is-signed">
+                                          已报名
+                                        </span>
+                                      ) : signup(p.id, e) === "pending" ? (
+                                        "待审核"
+                                      ) : (
+                                        "未报名"
+                                      )}
+                                    </div>
+                                  ))
+                                : "—"}
+                            </td>
+                            <td>
+                              <b>{n}</b>{" "}
+                              <span className="tp-muted">
+                                / {rounds.length}
+                              </span>
+                            </td>
+                            {rounds.map((r) => {
+                              const mark = lookup(r, p.id);
+                              const edit =
+                                manager &&
+                                (signup(p.id, r.event_id) === "approved" ||
+                                  !!mark);
+                              return (
+                                <RegistrationCell
+                                  key={r.id}
+                                  row={mark}
+                                  edit={edit}
+                                  open={() =>
+                                    setDialog({
+                                      type: "entry",
+                                      round: r,
+                                      person: p,
+                                      mark,
+                                      edit,
+                                    })
+                                  }
+                                />
+                              );
+                            })}
+                          </tr>
+                        );
+                      })
+                    : shownTeams.map((t) => {
+                        const edit = canEdit(t);
+                        return (
+                          <tr
+                            key={t.id}
+                            className={member(t, current) ? "tp-self" : ""}
+                          >
+                            <th scope="row" className="tp-pin">
+                              <div className="tp-name">{t.name}</div>
+                              {t.english && t.english !== t.name && (
+                                <small className="tp-english">
+                                  {t.english}
+                                </small>
+                              )}
+                              <small className="tp-lineup">
+                                {[t.captain_name, t.first_name, t.second_name]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </small>
+                              <div className="tp-actions">
+                                {t.recruiting && (
+                                  <span className="tp-open">招募中</span>
+                                )}
+                                {edit && (
+                                  <button
+                                    onClick={() =>
+                                      setDialog({ type: "team", team: t })
+                                    }
+                                  >
+                                    编辑队伍
+                                  </button>
+                                )}
+                                {t.recruiting && eligible && !assigned && (
+                                  <Popconfirm
+                                    title="确定加入这支队伍？"
+                                    onConfirm={() =>
+                                      save(
+                                        "/teams/" +
+                                          t.id +
+                                          "/enter?version=" +
+                                          t.version,
+                                      )
+                                    }
+                                  >
+                                    <button>加入</button>
+                                  </Popconfirm>
+                                )}
+                                {member(t, current) &&
+                                  t.captain !== current && (
+                                    <Popconfirm
+                                      title="确定退出这支队伍？"
+                                      onConfirm={() =>
+                                        save(
+                                          "/teams/" +
+                                            t.id +
+                                            "/leave?version=" +
+                                            t.version,
+                                        )
+                                      }
+                                    >
+                                      <button>退出</button>
+                                    </Popconfirm>
+                                  )}
+                              </div>
+                            </th>
+                            <td>{t.captain_name}</td>
+                            <td>{t.first_name || "—"}</td>
+                            <td>{t.second_name || "—"}</td>
+                            {rounds.map((r) => {
+                              const mark = lookup(r, t.id);
+                              return (
+                                <RegistrationCell
+                                  key={r.id}
+                                  row={mark}
+                                  edit={edit}
+                                  open={() =>
+                                    setDialog({
+                                      type: "entry",
+                                      round: r,
+                                      team: t,
+                                      mark,
+                                      edit,
+                                    })
+                                  }
+                                />
+                              );
+                            })}
+                            <td className="tp-note">{t.note || "—"}</td>
+                          </tr>
+                        );
+                      })}
+                </tbody>
+              </table>
+            </div>
+            {!visible && (
+              <Empty
+                className="tp-empty"
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  mine || keyword
+                    ? "没有符合条件的记录"
+                    : winter
+                      ? "暂无在队成员"
+                      : "还没有队伍，可以创建本赛季的第一支队伍"
+                }
+              />
+            )}
+            <div className="tp-foot">
+              {winter ? (
+                "报名名单与站内赛事同步，参与场次只统计已确认出勤的场次。"
+              ) : (
+                <>
+                  <span>★ 打星</span>
+                  <span>Au 金牌</span>
+                  <span>Ag 银牌</span>
+                  <span>Cu 铜牌</span>
+                  <span>Fe 优胜奖</span>
+                  <span>数字为队伍排名</span>
+                  <span>本表不改动荣誉墙与积分</span>
+                </>
+              )}
+              {manager && <span>点击场次表头可编辑</span>}
+            </div>
+          </section>
+        )}
+        {b && dialog && (
+          <Editor
+            {...{ b, kind, season, dialog, saving, save }}
+            close={() => setDialog(undefined)}
+          />
+        )}
+      </main>
+    </>
+  );
+}
+
+function Editor({
+  b,
+  kind,
+  season,
+  dialog,
+  saving,
+  close,
+  save,
+}: {
+  b: Board;
+  kind: Kind;
+  season: number;
+  dialog: Dialog;
+  saving: boolean;
+  close: () => void;
+  save: (path: string, data?: unknown, method?: string) => Promise<void>;
+}) {
+  const team = dialog.type === "team" ? dialog.team : undefined;
+  const r = dialog.type === "round" ? dialog.round : undefined;
+  const m = dialog.type === "entry" ? dialog.mark : undefined;
+  const winter = kind === "winter";
+  const [captain, setCaptain] = useState(
+    team ? team.captain : b.people.some((p) => p.id === b.me) ? b.me : null,
+  );
+  const [one, setOne] = useState(team?.first_id ?? null),
+    [two, setTwo] = useState(team?.second_id ?? null);
+  const [open, setOpen] = useState(team?.recruiting ?? true);
+  const [eventId, setEvent] = useState(
+    r?.event_id ?? b.events[0]?.event_id ?? null,
+  );
+  const [practice, setPractice] = useState(
+    r?.practice ?? (dialog.type === "round" && !!dialog.practice),
+  );
+  const [state, setState] = useState(
+    m?.state ||
+      (winter || (dialog.type === "entry" && dialog.round.practice)
+        ? "attended"
+        : "applied"),
+  );
+  const [rank, setRank] = useState<number | null>(m?.ranking || null);
+  const [award, setAward] = useState(m?.award || "");
+  const [remove, setRemove] = useState(false);
+  const [file, setFile] = useState<File>();
+  const [warning, setWarning] = useState("");
+  const readonly = dialog.type === "entry" && !dialog.edit;
+  const caption =
+    dialog.type === "entry"
+      ? dialog.round.label + " · " + (dialog.team?.name || dialog.person?.name)
+      : "";
+  const title =
+    dialog.type === "team"
+      ? team
+        ? "编辑队伍"
+        : "创建队伍"
+      : dialog.type === "round"
+        ? r
+          ? "编辑场次"
+          : "添加场次"
+        : caption;
+  const available = b.people.map((p) => ({
+    value: p.id,
+    label: p.name,
+    disabled: b.teams.some(
+      (t) => t.kind === kind && t.id !== team?.id && member(t, p.id),
+    ),
+  }));
+  function personSelect(
+    label: string,
+    v: number | null,
+    change: (n: number | null) => void,
+    old?: string,
+    lead = false,
+  ) {
+    const missing =
+      !!old && (v === null || !available.some((o) => o.value === v));
+    return (
+      <label>
+        {label}
+        <Select
+          aria-label={label}
+          placeholder={
+            missing ? old + "（历史记录）" : lead ? "请选择" : "暂空"
+          }
+          value={v ?? undefined}
+          allowClear={!lead}
+          disabled={lead && !team && !b.manager}
+          onChange={(n) => change(n ?? null)}
+          options={
+            missing && v ? [...available, { value: v, label: old }] : available
+          }
+          showSearch={{ optionFilterProp: "label" }}
+        />
+      </label>
+    );
+  }
+  async function submit(form?: FormData) {
+    const field = (k: string) => String(form?.get(k) || "").trim();
+    if (dialog.type === "team") {
+      if (!field("name")) return setWarning("请填写队名");
+      if (captain === null && !team?.captain_name)
+        return setWarning("请选择队长");
+      return save("/teams", {
+        season,
+        kind,
+        id: team?.id,
+        version: team?.version || 0,
+        name: field("name"),
+        english: field("english"),
+        captain,
+        first: one,
+        second: two,
+        recruiting: open,
+        note: field("note"),
+      });
+    }
+    if (dialog.type === "round") {
+      if (!field("label")) return setWarning("请填写场次名称");
+      if (winter && !eventId) return setWarning("请先发布牛客寒假个人报名赛事");
+      return save("/rounds", {
+        season,
+        kind,
+        id: r?.id,
+        version: r?.version || 0,
+        label: field("label"),
+        starts: field("starts") || null,
+        ends: field("ends") || null,
+        practice,
+        eventId: winter ? eventId : null,
+      });
+    }
+    const payload = {
+      roundId: dialog.round.id,
+      teamId: dialog.team?.id,
+      personalId: dialog.person?.id,
+      version: m?.version || 0,
+      state: form ? state : "",
+      ranking: !winter && ranked(state) ? rank : null,
+      award: !winter && ranked(state) ? award : "",
+      practiceName: field("practice"),
+      note: field("note"),
+      removeImage: remove,
+    };
+    const data = new FormData();
+    data.append(
+      "payload",
+      new Blob([JSON.stringify(payload)], { type: "application/json" }),
+    );
+    if (file && form) data.append("image", file);
+    return save("/entries", data);
+  }
+  const target = team || r;
+  const canRemove = !!target || (!!m && !readonly);
+  return (
+    <Modal
+      open
+      width={540}
+      title={title}
+      onCancel={close}
+      footer={null}
+      mask={{ closable: !saving }}
+    >
+      <form
+        className="tp-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit(new FormData(e.currentTarget));
+        }}
+      >
+        {dialog.type === "team" && (
+          <>
+            <label>
+              队名
+              <Input
+                name="name"
+                required
+                maxLength={90}
+                defaultValue={team?.name}
+                placeholder="请输入中文队名"
+              />
+            </label>
+            <label>
+              英文队名
+              <Input
+                name="english"
+                maxLength={120}
+                defaultValue={team?.english}
+                placeholder="选填"
+              />
+            </label>
+            <div className="tp-fields">
+              {personSelect(
+                "队长",
+                captain,
+                setCaptain,
+                team?.captain_name,
+                true,
+              )}
+              {personSelect("队员一", one, setOne, team?.first_name)}
+              {personSelect("队员二", two, setTwo, team?.second_name)}
+            </div>
+            <Checkbox
+              checked={!!open && (!one || !two)}
+              disabled={!!one && !!two}
+              onChange={(e) => setOpen(e.target.checked)}
+            >
+              开放空位，允许其他校队成员直接加入
+            </Checkbox>
+            <label>
+              备注
+              <Input.TextArea
+                name="note"
+                rows={2}
+                maxLength={240}
+                defaultValue={team?.note}
+                placeholder="训练安排、招募要求等"
+              />
+            </label>
+          </>
+        )}
+        {dialog.type === "round" && (
+          <>
+            <span>
+              {seasonLabel(season)} · {categories[kind]}
+            </span>
+            <label>
+              场次名称
+              <Input
+                name="label"
+                maxLength={60}
+                required
+                defaultValue={r?.label}
+                placeholder="填写比赛站点或场次"
+              />
+            </label>
+            <div className="tp-fields">
+              <label>
+                开赛日期
+                <input
+                  type="date"
+                  name="starts"
+                  defaultValue={r?.starts || ""}
+                />
+              </label>
+              <label>
+                结束日期
+                <input type="date" name="ends" defaultValue={r?.ends || ""} />
+              </label>
+            </div>
+            {kind === "invite" && (
+              <Checkbox
+                checked={practice}
+                onChange={(e) => setPractice(e.target.checked)}
+              >
+                VP 训练
+              </Checkbox>
+            )}
+            {winter && (
+              <label>
+                关联个人报名赛事
+                <Select
+                  value={eventId}
+                  onChange={setEvent}
+                  placeholder="选择牛客寒假赛事"
+                  options={b.events.map((e) => ({
+                    value: e.event_id,
+                    label: e.name,
+                  }))}
+                />
+              </label>
+            )}
+          </>
+        )}
+        {dialog.type === "entry" && (
+          <>
+            <span>
+              {dateText(dialog.round)}{" "}
+              {dialog.team &&
+                [
+                  dialog.team.captain_name,
+                  dialog.team.first_name,
+                  dialog.team.second_name,
+                ]
+                  .filter(Boolean)
+                  .join(" / ")}
+            </span>
+            {readonly ? (
+              <p>{m && statusText(m)}</p>
+            ) : (
+              <>
+                {dialog.round.practice && (
+                  <label>
+                    VP 训练赛名称
+                    <Input
+                      name="practice"
+                      maxLength={100}
+                      defaultValue={m?.practice_name}
+                    />
+                  </label>
+                )}
+                <label>
+                  {winter ? "出勤情况" : "参赛状态"}
+                  <Select
+                    aria-label="参赛状态"
+                    value={state}
+                    onChange={setState}
+                    options={(winter ? ["attended", "absent"] : teamStates).map(
+                      (s) => ({ value: s, label: states[s] }),
+                    )}
+                  />
+                </label>
+                {!winter && ranked(state) && (
+                  <div className="tp-fields">
+                    <label>
+                      队伍排名
+                      <InputNumber
+                        aria-label="队伍排名"
+                        min={1}
+                        max={2147483647}
+                        precision={0}
+                        value={rank}
+                        onChange={setRank}
+                        placeholder="选填"
+                      />
+                    </label>
+                    <label>
+                      奖牌
+                      <Select
+                        aria-label="奖牌"
+                        value={award}
+                        onChange={setAward}
+                        options={[
+                          { value: "", label: "未填写" },
+                          ...Object.entries(medals).map(([value, label]) => ({
+                            value,
+                            label,
+                          })),
+                        ]}
+                      />
+                    </label>
+                  </div>
+                )}
+                <label>
+                  备注
+                  <Input.TextArea
+                    name="note"
+                    maxLength={240}
+                    rows={2}
+                    defaultValue={m?.note}
+                    placeholder={
+                      winter
+                        ? "出勤说明（选填）"
+                        : "临时换人、外卡或打星情况（选填）"
+                    }
+                  />
+                </label>
+                <label>
+                  上传截图（JPG 或 PNG，最大 4 MB）
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f && f.size > 4194304) {
+                        e.target.value = "";
+                        setFile(undefined);
+                        setWarning("请选用不超过 4 MB 的截图");
+                        return;
+                      }
+                      setWarning("");
+                      setFile(f);
+                      setRemove(false);
+                    }}
+                  />
+                </label>
+              </>
+            )}
+            {m?.image_id && (
+              <div>
+                <a href={imageUrl(m.image_id)} target="_blank" rel="noreferrer">
+                  查看已上传截图 ↗
+                </a>
+                {!readonly && !file && (
+                  <Checkbox
+                    style={{ marginLeft: 16 }}
+                    checked={remove}
+                    onChange={(e) => setRemove(e.target.checked)}
+                  >
+                    移除截图
+                  </Checkbox>
+                )}
+              </div>
+            )}
+          </>
+        )}
+        {warning && <Alert type="warning" title={warning} />}
+        <div className="tp-controls">
+          {canRemove && (
+            <Popconfirm
+              title={
+                target
+                  ? "确定删除这" + (team ? "支队伍" : "个场次") + "？"
+                  : "确定清空登记和截图？"
+              }
+              onConfirm={() =>
+                target
+                  ? save(
+                      (team ? "/teams/" : "/rounds/") +
+                        target.id +
+                        "?version=" +
+                        target.version,
+                      undefined,
+                      "DELETE",
+                    )
+                  : submit()
+              }
+            >
+              <Button danger disabled={saving}>
+                {target ? "删除" : "清空登记"}
+              </Button>
+            </Popconfirm>
+          )}
+          <Button style={{ marginLeft: "auto" }} onClick={close}>
+            {readonly ? "关闭" : "取消"}
+          </Button>
+          {!readonly && (
+            <Button type="primary" htmlType="submit" loading={saving}>
+              保存
+            </Button>
+          )}
+        </div>
+      </form>
+    </Modal>
+  );
+}

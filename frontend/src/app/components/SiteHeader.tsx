@@ -15,7 +15,7 @@ interface SiteHeaderProps {
 }
 
 type NavItem = { href: string; label: string };
-const teamLinks = [
+const publicTeamLinks = [
   { href: '/intro', label: '校队简介' }, { href: '/member', label: '校队成员' },
   { href: '/join-team', label: '申请入队' }, { href: '/certificate', label: '证书' },
 ];
@@ -74,6 +74,9 @@ const SiteHeader = ({ transparent = false, onBrandClick }: SiteHeaderProps) => {
     </Dropdown>
   );
   const closeMobile = () => setMobileOpen(false);
+  const teamLinks = isAuthenticated
+    ? [...publicTeamLinks, { href: '/team-planner', label: '组队与报名' }]
+    : publicTeamLinks;
   const mobileLinks = [
     { href: '/', label: '首页' }, { href: '/competitions', label: '赛事' },
     { href: '/honor', label: '荣誉墙' }, { href: '/community', label: '交流区' },

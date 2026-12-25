@@ -236,6 +236,7 @@ export default function CommunityClient() {
                 <Button type="primary" onClick={() => edit()}>
                   发起讨论
                 </Button>
+                <Link href="/team-planner">组队与报名</Link>
                 <Link href="/team-space">我的参赛档案</Link>
               </Space>
               <List

@@ -81,7 +81,7 @@ public class ForumImageService {
         throw error(HttpStatus.BAD_REQUEST, "无效的插图标识，请重新插入图片");
     }
 
-    private static Image normalize(MultipartFile file) {
+    public static Image normalize(MultipartFile file) {
         if (file.getSize() > MAX_BYTES) throw error(HttpStatus.PAYLOAD_TOO_LARGE, "每张图片不能超过 5 MB");
         try (var stream = file.getInputStream(); var input = new MemoryCacheImageInputStream(stream)) {
             var readers = ImageIO.getImageReaders(input);
