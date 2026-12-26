@@ -1,12 +1,10 @@
 export const memberRoles = [
-  { value: 'science-club', organization: '科学之光技术联盟', title: '社团负责人', label: '（科学之光技术联盟）社团负责人' },
-  { value: 'science-lead', organization: '科学之光技术联盟', title: '主要负责人', label: '（科学之光技术联盟）主要负责人' },
   { value: 'engineer-lead', organization: '计算机工程师联盟', title: '负责人', label: '（计算机工程师联盟）负责人' },
   { value: 'team-captain', organization: 'ACM 校队', title: '校队队长', label: '校队队长' },
   { value: 'team-member', organization: 'ACM 校队', title: '队员', label: '队员' },
 ];
 
-export const memberOrganizations = ['科学之光技术联盟', '计算机工程师联盟', 'ACM 校队'];
+export const memberOrganizations = ['计算机工程师联盟', 'ACM 校队'];
 export const awardLevels = ['省部级', '国家级', '校级'];
 export const awardGrades = ['特等奖', '一等奖', '二等奖', '三等奖', '优秀奖'];
 export const xcpcAwardGrades: Record<string, string> = { '金牌': '一等奖', '银牌': '二等奖', '铜牌': '三等奖', '优胜奖': '优秀奖' };

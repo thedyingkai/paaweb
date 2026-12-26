@@ -116,14 +116,13 @@ INSERT INTO besti_plan_vp_season SELECT DISTINCT season FROM besti_plan_round
 
 CREATE OR REPLACE FUNCTION besti_plan_seed_vp(y integer) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
-  first_week date := make_date(y,3,8);
+  first_week date := date_trunc('week',make_date(y,3,9)::timestamp)::date;
 BEGIN
   IF y < 2027 THEN RETURN; END IF;
   INSERT INTO besti_plan_vp_season VALUES(y) ON CONFLICT DO NOTHING;
   IF NOT FOUND THEN RETURN; END IF;
-  first_week := first_week + ((13 - extract(isodow FROM first_week)::integer) % 7);
-  INSERT INTO besti_plan_round(season,kind,label,starts,practice,sort_order)
-  SELECT y,'invite','训练 '||i,first_week + 7*(i-1),true,i
+  INSERT INTO besti_plan_round(season,kind,label,starts,ends,practice,sort_order)
+  SELECT y,'invite','训练 '||i,first_week + 7*(i-1),first_week + 7*(i-1)+6,true,i
   FROM generate_series(1,13) i ON CONFLICT DO NOTHING;
 END $$;
 CREATE OR REPLACE FUNCTION besti_plan_on_season() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -140,6 +139,11 @@ CREATE TRIGGER besti_plan_new_team AFTER INSERT ON besti_plan_team
 SELECT besti_plan_seed_vp(season) FROM (
   SELECT season FROM besti_plan_team UNION SELECT season FROM besti_plan_round WHERE NOT practice
 ) s WHERE season>=2027;
+
+-- Keep the original IDs and all attendance when upgrading single-day VP slots.
+UPDATE besti_plan_round SET starts=date_trunc('week',starts::timestamp)::date,
+  ends=date_trunc('week',starts::timestamp)::date+6,version=version+1
+WHERE practice AND kind='invite' AND starts IS NOT NULL AND (ends IS NULL OR starts=ends);
 
 -- Only confirmed registrations by this exact team count, inclusive of both
 -- endpoints of a multi-day contest. The view follows cancellations and edits.

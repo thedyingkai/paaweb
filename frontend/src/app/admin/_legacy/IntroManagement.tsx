@@ -325,7 +325,7 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
         memberForm.resetFields();
         memberForm.setFieldsValue({
             term: selectedMemberTerm,
-            roleKey: 'science-club',
+            roleKey: 'team-member',
             ...academicTermDates(selectedMemberTerm),
             sortOrder: 0
         });
@@ -877,7 +877,7 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
                             </Form.Item>
                             <Form.Item label="导入文件" extra="每行 7 列：组织、职务、姓名、学校、学号、任职开始、任职结束（YYYY-MM-DD）。日期留空时按学年 9 月 1 日至次年 8 月 31 日处理。校队队长、队员绑定已认证账号后，在任期内开放内部交流；其他职务不授予校队资格，也不授予管理权限。">
                                 <Space wrap>
-                                    <Button icon={<DownloadOutlined />} onClick={() => downloadExcelTemplate({ fileName: '校队成员导入模板.xlsx', headers: MEMBER_IMPORT_HEADERS, examples: [['科学之光技术联盟', '社团负责人', '示例同学', '北京电子科技学院', '20260001', '2026-09-01', '2027-08-31'], ['科学之光技术联盟', '主要负责人', '示例同学', '北京电子科技学院', '20260002', '2026-09-01', '2027-08-31'], ['计算机工程师联盟', '负责人', '示例同学', '北京电子科技学院', '20260003', '2026-09-01', '2027-08-31'], ['ACM 校队', '校队队长', '示例同学', '北京电子科技学院', '20260004', '2026-09-01', '2027-08-31'], ['ACM 校队', '队员', '示例同学', '北京电子科技学院', '20260005', '2026-09-01', '2027-08-31']] })}>下载 Excel 模板</Button>
+                                    <Button icon={<DownloadOutlined />} onClick={() => downloadExcelTemplate({ fileName: '校队成员导入模板.xlsx', headers: MEMBER_IMPORT_HEADERS, examples: [['计算机工程师联盟', '负责人', '示例同学', '北京电子科技学院', '20260003', '2026-09-01', '2027-08-31'], ['ACM 校队', '校队队长', '示例同学', '北京电子科技学院', '20260004', '2026-09-01', '2027-08-31'], ['ACM 校队', '队员', '示例同学', '北京电子科技学院', '20260005', '2026-09-01', '2027-08-31']] })}>下载 Excel 模板</Button>
                                     <Upload accept=".xlsx,.xls" maxCount={1} beforeUpload={(file) => selectMemberImportFile(file as File)} onRemove={() => { setBatchImportRows([]); setBatchImportPreview(null); }}>
                                         <Button icon={<UploadOutlined />}>选择填写好的 Excel</Button>
                                     </Upload>

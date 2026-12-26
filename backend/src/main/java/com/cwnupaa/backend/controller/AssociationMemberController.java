@@ -45,7 +45,7 @@ public class AssociationMemberController {
 
     private String validatePosition(AssociationMember member) {
         if (!BestiRecordPolicy.validRole(member.getDepartment(), member.getPosition()))
-            return "请选择科学之光技术联盟、计算机工程师联盟或 ACM 校队的指定职务";
+            return "请选择计算机工程师联盟或 ACM 校队的指定职务";
         var dates = BestiRecordPolicy.termDates(member.getTerm());
         if (member.getStartDate() == null) member.setStartDate(dates[0]);
         if (member.getEndDate() == null) member.setEndDate(dates[1]);

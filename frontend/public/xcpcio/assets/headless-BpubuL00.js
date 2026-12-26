@@ -1,0 +1,1 @@
+import{$ as e,Z as t,pt as n,rt as r,ut as i}from"../board.js";import{t as a}from"./_plugin-vue_export-helper-BDNMzG2s.js";r();var o={},s={"text-gray-700":``,"dark:text-gray-200":``};function c(r,a){let o=n(`RouterView`);return i(),t(`main`,s,[e(o)])}var l=a(o,[[`render`,c]]);export{l as default};

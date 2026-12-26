@@ -1,5 +1,6 @@
+import { contestResultLabel } from '../src/lib/awardCounts.ts';
 import assert from 'node:assert/strict';
-import { competitionRows, filterCompetitions, boardCount, eventInstant } from '../src/lib/competitions.ts';
+import { resultsUrl, officialStandings, competitionRows, filterCompetitions, boardCount, eventInstant } from '../src/lib/competitions.ts';
 import { isOfficialAward, isStarAward, eventFamilies } from '../src/lib/awardCounts.ts';
 const campus = {
   eventId: 1, name: '校赛决赛', categoryName: 'DKYCPC-F 校赛', signupMode: 'roster',
@@ -49,3 +50,20 @@ assert.equal(isOfficialAward({awardGrade:'优秀奖', official:true}), true);
 assert.equal(isOfficialAward({award:'优胜奖', official:true}), false);
 assert.equal(isStarAward({equivalentAward:'优胜奖', official:false}), false);
 console.log('Competition merge, search, status, partial API failures and award accounting passed.');
+
+const old = { slug:'2025-final', local:true, date:'2025-10-12', format:'xcpc', title:'首届校赛' };
+assert.equal(competitionRows([], [old, old]).length, 1);
+assert.equal(competitionRows([], [old])[0].event, undefined);
+assert.equal(competitionRows([], [{...old, local:false}]).length, 0);
+assert.equal(contestResultLabel('优胜奖', false), '优胜奖');
+assert.equal(contestResultLabel('优胜奖', true), '打星打铁');
+assert.equal(contestResultLabel('等效优胜奖'), '打星打铁');
+assert.equal(contestResultLabel('铜牌', true), '打星 · 等效铜牌');
+
+
+assert.equal(resultsUrl('prelim', 'ioi'), '/contest/results/prelim');
+assert.equal(resultsUrl('final', 'xcpc'), '/standings/final');
+assert.equal(resultsUrl('history-1234'), '/standings/history-1234');
+const source = { name: 'XCPCIO', url: 'https://board.xcpcio.com/icpc/2015/pku_online' };
+assert.equal(officialStandings([{name:'CPCFinder', url:'https://example.org'}, source]), source.url);
+assert.equal(officialStandings([{...source, url:'https://board.xcpcio.com.example.org/'}]), undefined);

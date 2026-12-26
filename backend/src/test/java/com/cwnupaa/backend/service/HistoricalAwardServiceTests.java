@@ -174,7 +174,7 @@ class HistoricalAwardServiceTests {
         var result=(Map<?,?>)controller.publicRecords(2L,1).getData();
         assertThat(result.get("awards")).isEqualTo(1L);assertThat(result.get("starred")).isEqualTo(1L);assertThat(result.get("total")).isEqualTo(3L);
     }
-    @Test void honorableMentionsEarnPointsWithoutChangingEitherMedalCount() throws Exception {
+    @Test void honorableMentionsRemainVisibleWithoutPointsOrMedals() throws Exception {
         source.add(honor("hm",true,"regional","优胜奖","",List.of("张三")));
         source.add(honor("hm-star",false,"final","","优胜奖",List.of("张三")));
         db.update("UPDATE sys_intro SET content=? WHERE category='honors'",json.writeValueAsString(source));
@@ -186,9 +186,11 @@ class HistoricalAwardServiceTests {
         assertThat(result.get("awards")).isEqualTo(1L);
         assertThat(result.get("starred")).isEqualTo(1L);
         assertThat(new MemberAwardRatingService(db).approvedAwards())
-            .extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(700,550,400,400);
+            .extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(700,550);
         db.update("UPDATE besti_member_record SET family='其他',contest_award=NULL WHERE contest_award='优胜奖' AND is_starred=false");
         assertThat(((Map<?,?>)controller.publicRecords(2L,1).getData()).get("awards")).isEqualTo(2L);
+        assertThat(new MemberAwardRatingService(db).approvedAwards())
+            .extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(700,550,400);
     }
     @Test void starredInvitationalUsesProvincialPointsAndMigrationRepairsOldRowsIdempotently() throws Exception {
         source.add(honor("star-invite",false,"invitational","","铜牌",List.of("张三")));
@@ -202,7 +204,7 @@ class HistoricalAwardServiceTests {
         var rows=db.queryForList("SELECT * FROM besti_member_record ORDER BY id");
         migration.execute(context.getBean(DataSource.class));
         assertThat(db.queryForList("SELECT * FROM besti_member_record ORDER BY id")).isEqualTo(rows);
-        assertThat(new MemberAwardRatingService(db).approvedAwards()).extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(550,300,400);
+        assertThat(new MemberAwardRatingService(db).approvedAwards()).extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(550,300);
         assertThat(record(2,"prelim")).containsEntry("award_level",null).containsEntry("kind","registration");
         assertThat(record(2,"star-invite")).containsEntry("result","打星 · 等效铜牌").containsEntry("is_starred",true);
         db.update("UPDATE besti_member_record SET status='pending' WHERE is_starred=true");

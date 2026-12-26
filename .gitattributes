@@ -1,0 +1,3 @@
+# Generated XCPCIO bundles include binary lookup tables inside string literals.
+frontend/public/xcpcio/**/*.js -text -diff linguist-generated=true
+frontend/public/xcpcio/*.css -text -diff linguist-generated=true

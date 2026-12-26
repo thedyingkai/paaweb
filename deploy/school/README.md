@@ -12,8 +12,8 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261226-besti-r49 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261226-besti-r49 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261226-besti-r51 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261226-besti-r51 frontend
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
@@ -36,7 +36,7 @@ docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_U
 
 牛客寒假以开赛年份归季，2027 年寒假属于 2027–2028 赛季。2026–2027 赛季的区域赛包括杭州 EC-Final 和 CCPCF。「已有名额」与「已报名」分开登记。未定日期的区域赛在该赛季结束前显示为剩余场次。升级前先执行上面的组队表迁移。迁移保留寒假场次 ID、关联赛事和出勤记录。往届牛客名单保存在 besti_plan_roster 表中，按赛季和用户或队伍去重，同一队伍的阵容变更用 lineup 区分。
 
-VP 从 2027 赛季起在首次建立赛季时生成 13 个周六，首场为 3 月第二个周六。可以调期或删除，重复迁移不会补回删掉的场次。同队的邀请赛或市赛处于已报名、打星或已参加状态时，日期重叠的训练自动标为「有正式比赛」。另两种状态为已参加、未参加。只有已参加可填队排和等效奖牌。
+VP 从 2027 赛季起在首次建立赛季时生成 13 个训练周，首周为 3 月 9 日所在周。每周一至周日自选时间，编辑训练周时选取该周任意一天即可。可以调期或删除，重复迁移不会补回删掉的场次。同队的邀请赛或市赛处于已报名、打星或已参加状态时，所在周的训练自动标为「有正式比赛」，手工登记的训练状态优先。另两种状态为已参加、未参加。只有已参加可填队排和等效奖牌。
 
 2027 牛客寒假六场（143814–143819）从牛客公开赛程与总榜 27winter 每小时更新至 2027 年 3 月底。后端需能通过 HTTPS 访问 ac.nowcoder.com。只为校内已确认报名且 UID 唯一的队员同步出勤。仅采用结算后明确的出勤值，未匹配或请求失败时保留已有记录。手动记录优先，清空手动记录后恢复自动结果。
 
@@ -108,7 +108,7 @@ df -h /
 
 r4 继续执行同一迁移，将奖项等次约束扩展为包含“优胜奖”；新增 XCPC 打铁与打星打铁的优胜奖认定，并移除荣誉统计表上方的“学校认定奖项（队次）”标题。
 
-成员职务限定为科学之光技术联盟的社团负责人、主要负责人，计算机工程师联盟的负责人，以及 ACM 校队的校队队长、队员。任期结束当天仍为在任，从次日（Asia/Shanghai）起读接口自动返回“前”职务；保留原始职务名与日期。尚未开始的任期显示待任职。后台新增与自填职务均需明确日期，批量导入未填日期时按所选学年 9 月 1 日至次年 8 月 31 日处理。导入名单不自动授予管理员权限，同一成员可在同一学年兼任不同职务。
+成员职务限定为计算机工程师联盟的负责人，以及 ACM 校队的校队队长、队员。任期结束当天仍为在任，从次日（Asia/Shanghai）起读接口自动返回“前”职务；保留原始职务名与日期。尚未开始的任期显示待任职。后台新增与自填职务均需明确日期，批量导入未填日期时按所选学年 9 月 1 日至次年 8 月 31 日处理。导入名单不自动授予管理员权限，同一成员可在同一学年兼任不同职务。
 
 个人奖项包含级别（省部级、国家级、校级）与等次（一等奖、二等奖、三等奖、特等奖、优秀奖），前后端共同校验。ICPC、CCPC 区域赛与总决赛自动对应国家级，邀请赛对应省部级；蓝桥杯国赛对应省部级，省赛对应校级。历史竞赛榜单按相同规则换算，赛事金银铜对应学校认定一二三等奖，赛事优胜奖对应学校认定优秀奖，原始奖牌保留在来源说明。正式与打星等效奖项单独统计，并展示排名对应的总队伍数。
 
@@ -202,7 +202,7 @@ QOJ 绑定个人登录用户名，UCup 绑定其发放的队伍账号用户名�
 
 前后端升级为 `20261112-besti-r17`。备份数据库，执行 `SQL/migration_besti_starred_rating.sql`，启动镜像后通过管理员接口 `POST /api/rating/admin/settle-daily-practice` 重算积分。迁移只为已有 ICPC、CCPC 打星奖项补齐等效计分等级，可重复执行；不改动归属、审核状态、奖牌显示与打星标记。
 
-已核验且归属有效的打星记录按对应奖项的配置分值计入奖项积分：区域赛、总决赛为国家级，邀请赛为省部级，金银铜及优胜奖分别映射一二三等奖及优秀奖。未核验、已撤销、身份不匹配、未来日期的记录不计分，重复奖项仍只计一次。正式获奖数量与打星数量仍分开显示。回退 r16 后端并重新计算可恢复原计分行为，新增的等级信息可保留。
+已核验且归属有效的打星记录按对应奖项的配置分值计入奖项积分：区域赛、总决赛为国家级，邀请赛为省部级，金银铜分别映射一二三等奖。r50 起，优胜奖和打星打铁仅作参赛记录，不计分也不计入获奖数。未核验、已撤销、身份不匹配、未来日期的记录不计分，重复奖项仍只计一次。正式获奖数量与打星数量仍分开显示。回退 r16 后端并重新计算可恢复原计分行为，新增的等级信息可保留。
 
 在 r17 发布时，生产环境使用成员保存的凭据检查后，QOJ 提交页返回 `403`、`cf-mitigated: challenge` 和 Cloudflare 验证页，未完成真实提交同步。r17 区分浏览器验证、401 登录失效和普通 403，保留已有题量，不重试浏览器挑战，不将其记为同步成功。后续恢复见 r19。
 

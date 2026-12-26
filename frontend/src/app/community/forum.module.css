@@ -12,3 +12,54 @@
 .body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
 .picture { display: block; width: fit-content; max-width: 100%; margin: 6px 0; }
 .picture img { display: block; max-width: 100%; max-height: 65vh; width: auto; height: auto; border-radius: 6px; }
+
+.page {
+  width: min(880px, 100%); margin-inline: auto; padding: 104px 18px 64px;
+  color: var(--ant-color-text, #182633); overflow-wrap: anywhere;
+}
+.heading, .author, .meta, .filters, .actions, .count {
+  display: flex; align-items: center; gap: 12px;
+}
+.heading { justify-content: space-between; margin-bottom: 18px; }
+.heading h1 { margin: 0; font-size: 25px; }
+.filters { display: grid; grid-template-columns: 142px minmax(0,1fr) auto; margin-bottom: 18px; }
+.page .topic {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto;
+  width: 100%; gap: 12px; padding: 8px 0; color: inherit;
+}
+.topic h2 { margin: 6px 0 0; font-size: 18px; line-height: 1.5; }
+.topic:hover h2, .back:hover { color: #1677ff; }
+.meta, .count, .back, .comments small { color: #697e91; font-size: 13px; font-weight: 400; }
+.count { gap: 6px; }
+.meta { flex-wrap: wrap; gap: 3px 12px; }
+.meta b { color: #334e67; font-size: 14px; }
+.back { display: inline-flex; align-items: center; gap: 6px; padding: 8px 0; margin-bottom: 10px; }
+.thread { max-width: 762px; margin: auto; }
+.post, .comments {
+  padding: clamp(16px, 3.8vw, 32px); border-radius: 14px; background: var(--ant-color-bg-container,#fff);
+  border: 1px solid rgba(96,137,171,.16);
+}
+.author strong { font-size: 16px; }
+.author .meta { margin-top: 5px; }
+.post h1 { font-size: clamp(21px, 4vw, 27px); line-height: 1.42; margin: 22px 0 12px; }
+.post .body { font-size: 16px; }
+.post .picture, .reply .picture { margin: 12px 0; }
+.post .picture img { max-height: min(62vh, 480px); }
+.reply .picture img { max-height: 240px; }
+.actions { margin-top: 18px; flex-wrap: wrap; gap: 6px; }
+.actions:empty { display: none; }
+.actions button { font-size: 13px; padding-inline: 9px; height: 29px; box-shadow: none; }
+.comments { margin-top: 16px; }
+.comments h2 { margin: 0 0 18px; font-size: 19px; }
+.comments .reply { align-items: flex-start; gap: 12px; padding: 20px 0; }
+.reply .body { font-size: 15px; margin-top: 6px; }
+@media (max-width: 600px) {
+  .page { padding: 82px 10px 40px; }
+  .page :global(.ant-card-body) { padding: 14px; }
+  .filters { grid-template-columns: minmax(0,1fr) auto; gap: 10px; }
+  .filters > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+  .heading h1 { font-size: 21px; }
+  .page .topic { gap: 8px; }
+  .topic h2 { font-size: 16px; }
+  .meta { font-size: 12px; }
+}

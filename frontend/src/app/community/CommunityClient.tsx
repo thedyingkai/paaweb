@@ -1,10 +1,10 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Button,
   Card,
-  Drawer,
+  Avatar,
   Empty,
   Form,
   Input,
@@ -16,10 +16,12 @@ import {
   Space,
   Spin,
   Tag,
-  Typography,
   message,
 } from "antd";
 import Link from "next/link";
+import { LeftOutlined, MessageOutlined } from "@ant-design/icons";
+import MoreActions from "../components/MoreActions";
+import styles from "./forum.module.css";
 import SiteHeader from "../components/SiteHeader";
 import { TeamIdentity, teamApi, teamError } from "@/lib/besti";
 import { ForumBody, ForumComposer, forumDraft, saveForumContent, type ForumDraft } from "./ForumComposer";
@@ -99,24 +101,59 @@ export default function CommunityClient() {
   useEffect(() => {
     void load();
   }, [load]);
+  const selected = useRef<number | null>(null);
+  const request = useRef(0);
+  const previousScroll = useRef<number | null>(null);
   const loadReplies = useCallback(async (id: number, p: number) => {
+    const generation = ++request.current;
     const r = await teamApi<{ items: Reply[]; total: number }>(
       `/topics/${id}/replies?page=${p}`,
     );
+    if (generation !== request.current || selected.current !== id) return;
+    setReplyPage(p);
     setReplies(r.items);
     setReplyTotal(r.total);
   }, []);
-  const openTopic = async (id: number) => {
+  const openTopic = useCallback(async (id: number) => {
     try {
-      const t = await teamApi<Topic>(`/topics/${id}`);
-      setActive(t);
-      setReplyPage(1);
-      setReplyText(forumDraft());
+      const topic = await teamApi<Topic>("/topics/" + id);
+      if (selected.current !== id) return;
+      setActive(topic);
       await loadReplies(id, 1);
     } catch (e) {
-      message.error(teamError(e));
+      if (selected.current === id) message.error(teamError(e));
     }
-  };
+  }, [loadReplies]);
+  useEffect(() => {
+    if (!me) return;
+    function followTopic() {
+      const match = /^#topic-(\d+)$/.exec(location.hash);
+      const id = match ? Number(match[1]) : null;
+      if (selected.current === id) return;
+      selected.current = id;
+      setActive(undefined);
+      setReplies([]);
+      setReplyTotal(0);
+      setReplyText(forumDraft());
+      setReplyEdit(undefined);
+      if (id) {
+        previousScroll.current = window.scrollY;
+        void openTopic(id);
+      } else {
+        const y = previousScroll.current ?? 0;
+        previousScroll.current = null;
+        requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" }));
+      }
+    }
+    followTopic();
+    window.addEventListener("hashchange", followTopic);
+    return () => window.removeEventListener("hashchange", followTopic);
+  }, [me, openTopic]);
+  const activeId = active?.id;
+  useEffect(() => {
+    if (activeId) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [activeId]);
+
   const edit = (t?: Topic) => {
     form.resetFields();
     setEditing(t);
@@ -178,17 +215,15 @@ export default function CommunityClient() {
   return (
     <>
       <SiteHeader />
-      <main className="content-page-shell">
-        <section className="content-hero content-hero-centered">
-          <Tag>BESTI ACM · COMMUNITY</Tag>
-          <Typography.Title className="content-hero-title">
-            校队交流区
-          </Typography.Title>
-          <Typography.Paragraph>
-            讨论算法、分享比赛，也记录一起训练的日常。内容仅任期内的校队成员与交流区管理员可见。
-          </Typography.Paragraph>
-        </section>
-        <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+      <main className={styles.page}>
+        <div hidden={!!active}>
+          <header className={styles.heading}>
+            <h1>校队交流区</h1>
+            {me && <MoreActions items={[
+              {href: "/team-planner", label: "组队与报名"},
+              {href: "/team-space", label: "我的参赛档案"},
+            ]} />}
+          </header>
           {accessError ? (
             <Alert
               type="info"
@@ -206,10 +241,10 @@ export default function CommunityClient() {
             <Spin />
           ) : (
             <Card>
-              <Space wrap style={{ marginBottom: 24 }}>
+              <div className={styles.filters}>
                 <Select
                   aria-label="讨论板块"
-                  style={{ width: 145 }}
+                  style={{ width: "100%" }}
                   value={category}
                   onChange={(v) => {
                     setCategory(v);
@@ -231,14 +266,12 @@ export default function CommunityClient() {
                     setKeyword(v);
                     setPage(1);
                   }}
-                  style={{ width: 260 }}
+                  style={{ width: "100%" }}
                 />
                 <Button type="primary" onClick={() => edit()}>
                   发起讨论
                 </Button>
-                <Link href="/team-planner">组队与报名</Link>
-                <Link href="/team-space">我的参赛档案</Link>
-              </Space>
+              </div>
               <List
                 loading={loading}
                 dataSource={topics}
@@ -248,41 +281,29 @@ export default function CommunityClient() {
                   ),
                 }}
                 renderItem={(t) => (
-                  <List.Item
-                    actions={[
-                      <span key="replies">{t.reply_count} 条回复</span>,
-                    ]}
-                  >
-                    <List.Item.Meta
-                      title={
-                        <Button
-                          type="link"
-                          style={{
-                            height: "auto",
-                            padding: 0,
-                            textAlign: "left",
-                            whiteSpace: "normal",
-                          }}
-                          onClick={() => openTopic(t.id)}
-                        >
+                  <List.Item>
+                    <a className={styles.topic} href={"#topic-" + t.id}>
+                      <Avatar size={38}>{t.author_name?.slice(0,1)}</Avatar>
+                      <div>
+                        <div className={styles.meta}>
+                          <b>{t.author_name}</b>
+                          <time>{date(t.updated_at)}</time>
+                          <span>{categories[t.category]}</span>
+                        </div>
+                        <h2>
                           {t.pinned && <Tag color="red">置顶</Tag>}
                           {t.locked && <Tag>已锁定</Tag>}
                           {t.title}
-                        </Button>
-                      }
-                      description={
-                        <Space wrap>
-                          <Tag>{categories[t.category]}</Tag>
-                          <span>{t.author_name}</span>
-                          <span>{date(t.updated_at)}</span>
-                        </Space>
-                      }
-                    />
+                        </h2>
+                      </div>
+                      <span className={styles.count}><MessageOutlined /> {t.reply_count}</span>
+                    </a>
                   </List.Item>
                 )}
               />
               <Pagination
                 style={{ marginTop: 20 }}
+                hideOnSinglePage
                 current={page}
                 pageSize={30}
                 total={total}
@@ -292,35 +313,25 @@ export default function CommunityClient() {
             </Card>
           )}
         </div>
-        <Drawer
-          title="校队内部讨论"
-          open={!!active}
-          onClose={() => setActive(undefined)}
-          width="min(900px, 100vw)"
-        >
-          {active && me && (
-            <>
-              <Space wrap>
-                <Tag>{categories[active.category]}</Tag>
-                {active.pinned && <Tag color="red">置顶</Tag>}
-                {active.locked && <Tag>已锁定</Tag>}
-              </Space>
-              <Typography.Title level={2}>{active.title}</Typography.Title>
-              <p style={{ color: "#6b7280" }}>
-                {active.author_name} · {date(active.created_at)}
-              </p>
-              <div
-                style={{
-                  whiteSpace: "pre-wrap",
-                  overflowWrap: "anywhere",
-                  fontSize: 16,
-                  lineHeight: 1.9,
-                  margin: "24px 0",
-                }}
-              >
-                <ForumBody content={active.content} />
-              </div>
-              <Space wrap>
+        {active && me && (
+          <article className={styles.thread}>
+            <a className={styles.back} href="#list"><LeftOutlined /> 返回交流区</a>
+            <div className={styles.post}>
+              <header className={styles.author}>
+                <Avatar size={44}>{active.author_name?.slice(0,1)}</Avatar>
+                <div>
+                  <strong>{active.author_name}</strong>
+                  <div className={styles.meta}>
+                    <time>{date(active.created_at)}</time>
+                    <span>{categories[active.category]}</span>
+                    {active.pinned && <Tag color="red">置顶</Tag>}
+                    {active.locked && <Tag>已锁定</Tag>}
+                  </div>
+                </div>
+              </header>
+              <h1>{active.title}</h1>
+              <ForumBody content={active.content} />
+              <div className={styles.actions}>
                 {active.author_id === me.userId && (
                   <Button
                     onClick={() => edit(active)}
@@ -335,7 +346,7 @@ export default function CommunityClient() {
                     onConfirm={async () => {
                       try {
                         await teamApi(`/topics/${active.id}`, "DELETE");
-                        setActive(undefined);
+                        location.replace("#list");
                         await load();
                       } catch (e) {
                         message.error(teamError(e));
@@ -369,18 +380,46 @@ export default function CommunityClient() {
                     </Button>
                   </>
                 )}
-              </Space>
-              <Typography.Title level={4} style={{ marginTop: 36 }}>
-                回复 · {replyTotal}
-              </Typography.Title>
+              </div>
+            </div>
+            <section className={styles.comments}>
+              <h2>评论 <small>{replyTotal}</small></h2>
+              {active.locked ? (
+                <Alert
+                  style={{ marginBottom: 16 }}
+                  title="此讨论已锁定，暂时不能回复。"
+                />
+              ) : (
+                <div style={{ marginBottom: 16 }}>
+                  <ForumComposer
+                    label="回复内容"
+                    rows={3}
+                    value={replyText}
+                    onChange={setReplyText}
+                    maxLength={10000}
+                    placeholder="写下你的回复…"
+                  />
+                  <Button
+                    type="primary"
+                    style={{ marginTop: 12 }}
+                    loading={busy}
+                    disabled={!replyText.text.trim()}
+                    onClick={sendReply}
+                  >
+                    发表回复
+                  </Button>
+                </div>
+              )}
               <List
                 dataSource={replies}
                 locale={{ emptyText: "暂无回复" }}
                 renderItem={(r) => (
-                  <List.Item>
-                    <div style={{ width: "100%" }}>
+                  <List.Item className={styles.reply}>
+                    <Avatar size={34}>{r.author_name?.slice(0,1)}</Avatar>
+                    <div style={{ flex: 1, minWidth: 0 }}>
                       <Space wrap>
                         <strong>{r.author_name}</strong>
+                        {r.author_id === active.author_id && <Tag color="blue">楼主</Tag>}
                         <span style={{ color: "#6b7280" }}>
                           {date(r.created_at)}
                         </span>
@@ -403,7 +442,7 @@ export default function CommunityClient() {
                             onConfirm={async () => {
                               try {
                                 await teamApi(`/replies/${r.id}`, "DELETE");
-                                await loadReplies(active.id, replyPage);
+                                await loadReplies(active.id, replies.length === 1 ? Math.max(1, replyPage-1) : replyPage);
                                 await load();
                               } catch (e) {
                                 message.error(teamError(e));
@@ -422,12 +461,12 @@ export default function CommunityClient() {
                 )}
               />
               <Pagination
+                hideOnSinglePage
                 current={replyPage}
                 pageSize={50}
                 total={replyTotal}
                 showSizeChanger={false}
                 onChange={async (p) => {
-                  setReplyPage(p);
                   try {
                     await loadReplies(active.id, p);
                   } catch (e) {
@@ -435,35 +474,9 @@ export default function CommunityClient() {
                   }
                 }}
               />
-              {active.locked ? (
-                <Alert
-                  style={{ marginTop: 24 }}
-                  title="此讨论已锁定，暂时不能回复。"
-                />
-              ) : (
-                <div style={{ marginTop: 24 }}>
-                  <ForumComposer
-                    label="回复内容"
-                    rows={5}
-                    value={replyText}
-                    onChange={setReplyText}
-                    maxLength={10000}
-                    placeholder="写下你的回复…"
-                  />
-                  <Button
-                    type="primary"
-                    style={{ marginTop: 12 }}
-                    loading={busy}
-                    disabled={!replyText.text.trim()}
-                    onClick={sendReply}
-                  >
-                    发表回复
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
-        </Drawer>
+            </section>
+          </article>
+        )}
         <Modal
           title={editing ? "编辑帖子" : "发起讨论"}
           open={editor}

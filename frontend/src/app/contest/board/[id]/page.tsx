@@ -501,6 +501,10 @@ export default function BoardDetailPage() {
       const res = await axios.get<{ code: number; data: BoardVO }>(`/api/leaderboard/${id}`, { params });
       if (res.data.code === 200) {
         const nextBoard = res.data.data;
+        if (nextBoard.type === 'XCPC') {
+          window.location.replace('/standings/live-' + nextBoard.boardId);
+          return;
+        }
         const unfrozen = hasBoardFreezeWindow(nextBoard) ? await resolveBoardUnfreezeState(nextBoard, async () => {
           const event = await axios.get<{ code: number; data: { unfrozen?: boolean; isUnfrozen?: boolean } }>(
             `/api/event/detail/${id}`, { params: { _t: Date.now() } }

@@ -250,6 +250,10 @@ public class TeamPlannerController {
     public Result<?> round(HttpServletRequest request,@RequestBody Round r) {
         manager(access(request));
         scope(r.season(),r.kind());
+        if (r.practice() && r.starts()!=null) {
+            LocalDate monday=r.starts().with(java.time.DayOfWeek.MONDAY);
+            r=new Round(r.id(),r.version(),r.season(),r.kind(),r.label(),monday,monday.plusDays(6),true,r.eventId());
+        }
         check(r.ends()==null || r.starts()!=null && !r.ends().isBefore(r.starts()),BAD_REQUEST,"请检查比赛日期");
         check(!r.practice() || "invite".equals(r.kind()),BAD_REQUEST,"此类别不支持 VP 场次");
         String label=text(r.label(),60,true);

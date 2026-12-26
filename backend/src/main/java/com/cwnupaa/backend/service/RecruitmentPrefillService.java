@@ -17,7 +17,7 @@ public final class RecruitmentPrefillService {
     }
     public static Map<String,String> load(JdbcTemplate db,long userId) {
         var awards=new ArrayList<String>();
-        for(var row:db.queryForList("SELECT r.title,r.start_date,r.contest_award,r.result,r.is_starred FROM besti_member_record r WHERE r.user_id=? AND r.kind='award' AND r.status='verified' AND "+HistoricalAwardService.visibleRecordSql("r")+" ORDER BY r.start_date DESC NULLS LAST,r.id DESC LIMIT 30",userId)) {
+        for(var row:db.queryForList("SELECT r.title,r.start_date,r.contest_award,r.result,r.is_starred FROM besti_member_record r WHERE r.user_id=? AND "+BestiRecordPolicy.COUNTED_AWARD_SQL+" AND r.status='verified' AND "+HistoricalAwardService.visibleRecordSql("r")+" ORDER BY r.start_date DESC NULLS LAST,r.id DESC LIMIT 30",userId)) {
             String award=text(row,"contest_award");if(award.isEmpty())award=text(row,"result");
             if(Boolean.TRUE.equals(row.get("is_starred")))award="打星（等效"+award+"）";
             awards.add(text(row,"start_date")+" "+text(row,"title")+" · "+award);

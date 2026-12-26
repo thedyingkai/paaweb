@@ -40,7 +40,6 @@ function HonorCard({ entry }: { entry: Entry }) {
       </Space>
       <h3>{entry.title}</h3>
       {r?.team_name && <p>{r.team_name}</p>}
-      {r?.contest_award && !r.is_starred && <p>学校认定：{r.result}</p>}
       {c?.levelName && <p>{c.levelName}</p>}
       <Space wrap>
         {entry.date && <Typography.Text type="secondary"><CalendarOutlined /> {entry.date}</Typography.Text>}

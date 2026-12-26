@@ -10,14 +10,12 @@ import java.util.regex.Pattern;
 public final class BestiRecordPolicy {
     private BestiRecordPolicy() {}
     public static final Map<String, Set<String>> ROLES = Map.of(
-        "科学之光技术联盟", Set.of("社团负责人", "主要负责人"),
         "计算机工程师联盟", Set.of("负责人"),
         "ACM 校队", Set.of("校队队长", "队员"));
     public static final Set<String> AWARD_LEVELS = Set.of("省部级", "国家级", "校级");
     public static final Set<String> AWARD_GRADES = Set.of("一等奖", "二等奖", "三等奖", "特等奖", "优秀奖");
     public static final Map<String, String> XCPC_AWARD_GRADES = Map.of("金牌", "一等奖", "银牌", "二等奖", "铜牌", "三等奖", "优胜奖", "优秀奖");
-    // The rating service still scores XCPC 优胜奖 using the configured 优秀奖 points.
-    // Apply this predicate only to award totals and the personal trophy selection.
+    // Keep the stored grade for validation. Only medals count for XCPC honors and points.
     public static final String COUNTED_AWARD_SQL = "r.kind='award' AND COALESCE(r.contest_award,'') <> '优胜奖'";
     public static boolean isXcpc(String family) { return "ICPC".equals(family) || "CCPC".equals(family); }
     public static String recognizedLevel(String family, String stage) {

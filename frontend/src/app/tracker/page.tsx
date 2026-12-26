@@ -1,4 +1,5 @@
 "use client";
+import "./tracker.css";
 import { schoolOjProblemUrl } from '@/utils/schoolOj';
 
 /* eslint-disable react-hooks/set-state-in-effect */
@@ -592,11 +593,11 @@ export default function TrackerPage() {
               <Text type="secondary">全网算法竞赛做题数据聚合与分析平台</Text>
             </div>
 
-            <Row gutter={16} style={{ marginBottom: 16 }}>
-              <Col span={6}><Card variant="borderless" style={{ borderRadius: 8 }}><Statistic title="总解决题目" value={dashboard.totalSolved || 0} prefix={<TrophyOutlined />} valueStyle={{ color: '#1890ff' }} /></Card></Col>
-              <Col span={6}><Card variant="borderless" style={{ borderRadius: 8 }}><Statistic title="近7天解决" value={dashboard.last7DaysSolved || 0} prefix={<FireOutlined />} valueStyle={{ color: '#52c41a' }} /></Card></Col>
-              <Col span={6}><Card variant="borderless" style={{ borderRadius: 8 }}><Statistic title="近30天解决" value={dashboard.last30DaysSolved || 0} prefix={<BarChartOutlined />} valueStyle={{ color: '#fa8c16' }} /></Card></Col>
-              <Col span={6}><Card variant="borderless" style={{ borderRadius: 8 }}><Statistic title="近1年解决" value={dashboard.lastYearSolved || 0} valueStyle={{ color: '#eb2f96' }} /></Card></Col>
+            <Row className="tracker-stats" gutter={[12,12]} style={{ marginBottom: 16 }}>
+              <Col xs={12} md={6}><Card variant="borderless" style={{ borderRadius: 8 }}><Statistic title="总解决题目" value={dashboard.totalSolved || 0} prefix={<TrophyOutlined />} valueStyle={{ color: '#1890ff' }} /></Card></Col>
+              <Col xs={12} md={6}><Card variant="borderless" style={{ borderRadius: 8 }}><Statistic title="近7天解决" value={dashboard.last7DaysSolved || 0} prefix={<FireOutlined />} valueStyle={{ color: '#52c41a' }} /></Card></Col>
+              <Col xs={12} md={6}><Card variant="borderless" style={{ borderRadius: 8 }}><Statistic title="近30天解决" value={dashboard.last30DaysSolved || 0} prefix={<BarChartOutlined />} valueStyle={{ color: '#fa8c16' }} /></Card></Col>
+              <Col xs={12} md={6}><Card variant="borderless" style={{ borderRadius: 8 }}><Statistic title="近1年解决" value={dashboard.lastYearSolved || 0} valueStyle={{ color: '#eb2f96' }} /></Card></Col>
             </Row>
 
             <Card title="平台分布" size="small" style={{ marginBottom: 16, borderRadius: 8 }}>
@@ -617,9 +618,9 @@ export default function TrackerPage() {
                 items={[{ key: '7d', label: '近7天' }, { key: '30d', label: '近30天' }, { key: '1y', label: '近1年' }]}
               />
               <Row gutter={24}>
-                <Col span={8}><div style={{ height: 280 }}><ReactECharts option={getBarOption()} style={{ height: '100%' }} /></div></Col>
-                <Col span={8}><div style={{ height: 280 }}><ReactECharts option={getPieOption()} style={{ height: '100%' }} /></div></Col>
-                <Col span={8}><div style={{ height: 280 }}><ReactECharts option={getLineOption()} style={{ height: '100%' }} /></div></Col>
+                <Col xs={24} lg={8}><div style={{ height: 280 }}><ReactECharts option={getBarOption()} style={{ height: '100%' }} /></div></Col>
+                <Col xs={24} lg={8}><div style={{ height: 280 }}><ReactECharts option={getPieOption()} style={{ height: '100%' }} /></div></Col>
+                <Col xs={24} lg={8}><div style={{ height: 280 }}><ReactECharts option={getLineOption()} style={{ height: '100%' }} /></div></Col>
               </Row>
             </Card>
 
@@ -633,7 +634,8 @@ export default function TrackerPage() {
                 </Select>
               }
             >
-              <Row gutter={24}>
+              <div className="tracker-calendar" tabIndex={0} role="region" aria-label="年度热力图">
+              <Row style={{ minWidth: 800 }}>
                 <Col span={24}>
                   <div style={{ marginBottom: 4, textAlign: 'center', fontWeight: 'bold', fontSize: 12 }}>每日解题数</div>
                   <ReactECharts option={getHeatmapOption(false)} style={{ height: 160 }} />
@@ -643,6 +645,7 @@ export default function TrackerPage() {
                   <ReactECharts option={getHeatmapOption(true)} style={{ height: 160 }} />
                 </Col>
               </Row>
+              </div>
             </Card>
 
             <Card title="做题记录明细" size="small" style={{ borderRadius: 8 }}>
@@ -655,11 +658,12 @@ export default function TrackerPage() {
                 <Form.Item><Button type="primary" htmlType="submit" icon={<SearchOutlined />}>搜索</Button></Form.Item>
               </Form>
               <Table
+                scroll={{ x: 720 }}
                 dataSource={tableData}
                 rowKey="practiceProblemId"
                 loading={tableLoading}
                 size="small"
-                pagination={{ current: query.page, pageSize: query.size, total: tableTotal, showSizeChanger: true, onChange: (page, size) => setQuery({ page, size }) }}
+                pagination={{ responsive: true, current: query.page, pageSize: query.size, total: tableTotal, showSizeChanger: true, onChange: (page, size) => setQuery({ page, size }) }}
                 columns={columns}
               />
             </Card>

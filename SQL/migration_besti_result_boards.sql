@@ -3,6 +3,12 @@ CREATE TABLE IF NOT EXISTS besti_result_board (
     slug text PRIMARY KEY,
     summary jsonb NOT NULL CHECK (jsonb_typeof(summary) = 'object')
 );
+-- Public XCPCIO config, teams and runs only. Keep large feeds out of list and profile responses.
+CREATE TABLE IF NOT EXISTS besti_result_feed (
+    board_slug text PRIMARY KEY REFERENCES besti_result_board(slug) ON DELETE CASCADE,
+    payload jsonb NOT NULL CHECK (jsonb_typeof(payload->'contest')='object'
+        AND jsonb_typeof(payload->'teams')='array' AND jsonb_typeof(payload->'submissions')='array')
+);
 CREATE TABLE IF NOT EXISTS besti_result_entry (
     board_slug text NOT NULL REFERENCES besti_result_board(slug) ON DELETE CASCADE,
     entry_key text NOT NULL,

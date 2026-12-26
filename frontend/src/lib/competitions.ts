@@ -6,6 +6,8 @@ export interface EventItem {
 
 export interface Board {
   slug: string; title: string; date: string; format: 'ioi' | 'xcpc';
+  local?: boolean;
+  problems?: {id:string; color?:string; accepted?:number}[];
   eventId?: number; total: number; officialTotal?: number; note?: string; sourceUrl?: string;
 }
 
@@ -13,9 +15,12 @@ export type Competition =
   | { event: EventItem; board?: Board; category?: string }
   | { event?: undefined; board: Board; category?: string };
 
-// Local standings reference a published event. External archives only contain the school's teams.
-export const hasLocalStandings = (board: Board): board is Board & {eventId: number} => board.eventId != null;
-export const resultsUrl = (slug: string) => '/contest/results/' + encodeURIComponent(slug);
+// Some archived school contests predate online registration.
+export const hasLocalStandings = (board: Board) => board.local === true || board.eventId != null;
+export const resultsUrl = (slug: string, format?: Board['format']) =>
+  (format === 'xcpc' || slug.startsWith('history-') ? '/standings/' : '/contest/results/') + encodeURIComponent(slug);
+export const officialStandings = (sources?: {name: string; url: string}[]) =>
+  sources?.find(s => s.name === 'XCPCIO' && /^https:\/\/board\.xcpcio\.com\//.test(s.url))?.url;
 export const boardCount = (board: Board, team = false) =>
   board.total + (board.format === 'ioi' ? ' 个账号' : team ? ' 支队伍' : ' 人');
 
@@ -36,7 +41,7 @@ export function competitionRows(events: EventItem[], archive: Board[]): Competit
   for (const board of archive) {
     if (!hasLocalStandings(board) || seen.has(board.slug)) continue;
     seen.add(board.slug);
-    const parent = byId.get(board.eventId);
+    const parent = board.eventId == null ? undefined : byId.get(board.eventId);
     // Preliminary and warm-up rounds can share the final's eventId, but not its roster.
     if (parent?.event && !parent.board && beijingDate(parent.event.eventStart) === board.date) {
       parent.board = board;

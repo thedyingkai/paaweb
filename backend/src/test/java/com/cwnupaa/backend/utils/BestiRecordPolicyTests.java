@@ -5,6 +5,13 @@ import java.time.LocalDate;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BestiRecordPolicyTests {
+    @Test void onlyActiveOrganizationsAcceptNewRoles() {
+        assertFalse(BestiRecordPolicy.validRole("科学之光技术联盟","社团负责人"));
+        assertFalse(BestiRecordPolicy.validRole("科学之光技术联盟","主要负责人"));
+        assertTrue(BestiRecordPolicy.validRole("计算机工程师联盟","负责人"));
+        assertTrue(BestiRecordPolicy.validRole("ACM 校队","校队队长"));
+        assertTrue(BestiRecordPolicy.validRole("ACM 校队","队员"));
+    }
     @Test void maintainerRecognitionRulesCoverIcpcCcpcAndLanqiao() {
         for (String family : new String[]{"ICPC", "CCPC"}) {
             assertEquals("国家级", BestiRecordPolicy.recognizedLevel(family,"regional"));

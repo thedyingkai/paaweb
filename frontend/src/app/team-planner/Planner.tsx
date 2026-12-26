@@ -796,7 +796,7 @@ export default function Planner() {
                     )}
                     <span>
                       {showPractice
-                        ? "与已报名赛事撞期时自动标记「有正式比赛」。"
+                        ? "每周一至周日自选时间训练。当周有正式比赛会自动标记，完成 VP 后可登记为「已参加」。"
                         : rankedSeries
                           ? "各场仅列牛客总榜记录的名次，赛后 VP 见多校备注。"
                           : "每类比赛每人限一队，每队最多三人。队长点击场次登记进度和临时换人，正式报名请按主办方要求办理。"}
@@ -1229,7 +1229,7 @@ function Editor({
         version: r?.version || 0,
         label: field("label"),
         starts: field("starts") || null,
-        ends: field("ends") || null,
+        ends: practice ? null : field("ends") || null,
         practice,
         eventId: winter ? eventId : null,
       });
@@ -1342,7 +1342,7 @@ function Editor({
             </label>
             <div className="tp-fields">
               <label>
-                开赛日期
+                {practice ? "训练周（任选一天）" : "开赛日期"}
                 <input
                   type="date"
                   name="starts"
@@ -1350,15 +1350,17 @@ function Editor({
                   defaultValue={r?.starts || ""}
                 />
               </label>
-              <label>
-                结束日期
-                <input
-                  type="date"
-                  name="ends"
-                  readOnly={!!r?.contest_id}
-                  defaultValue={r?.ends || ""}
-                />
-              </label>
+              {!practice && (
+                <label>
+                  结束日期
+                  <input
+                    type="date"
+                    name="ends"
+                    readOnly={!!r?.contest_id}
+                    defaultValue={r?.ends || ""}
+                  />
+                </label>
+              )}
             </div>
             {kind === "invite" && (
               <Checkbox

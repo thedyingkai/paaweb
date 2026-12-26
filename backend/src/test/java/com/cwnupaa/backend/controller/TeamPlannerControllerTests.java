@@ -84,7 +84,7 @@ class TeamPlannerControllerTests {
             db.update("UPDATE besti_plan_round SET season=2026 WHERE kind='winter'");
             db.execute(migration);
             db.execute(migration);
-            assertEquals(13,db.queryForObject("SELECT count(*) FROM besti_plan_round WHERE practice AND season=2027 AND extract(isodow FROM starts)=6 AND starts BETWEEN '2027-03-13' AND '2027-06-05'",Integer.class));
+            assertEquals(13,db.queryForObject("SELECT count(*) FROM besti_plan_round WHERE practice AND season=2027 AND extract(isodow FROM starts)=1 AND ends=starts+6 AND starts BETWEEN '2027-03-08' AND '2027-05-31'",Integer.class));
             assertEquals(31,db.queryForObject("SELECT count(*) FROM besti_plan_round",Integer.class));
             assertEquals(original,db.queryForObject("SELECT min(id) FROM besti_plan_round WHERE kind='winter' AND season=2027",Long.class));
             assertEquals(6,db.queryForObject("SELECT count(*) FROM besti_plan_round WHERE kind='winter' AND season=2027",Integer.class));
@@ -151,10 +151,10 @@ class TeamPlannerControllerTests {
             app.delete(as(1),"rounds",r,1);
             app.delete(as(2),"teams",id,3);
             long invite=(Long)app.team(as(2),new Team(null,0,2026,"invite","测试队","",2L,3L,null,false,"")).getData();
-            long vp=(Long)app.round(as(1),new Round(null,0,2026,"invite","训练",null,null,true,null)).getData();
+            long vp=(Long)app.round(as(1),new Round(null,0,2026,"invite","训练",java.time.LocalDate.of(2026,4,11),null,true,null)).getData();
             long contest=(Long)app.round(as(1),new Round(null,0,2026,"invite","比赛",null,null,false,null)).getData();
-            db.update("UPDATE besti_plan_round SET starts='2026-04-11' WHERE id=?",vp);
-            db.update("UPDATE besti_plan_round SET starts='2026-04-10',ends='2026-04-12' WHERE id=?",contest);
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM besti_plan_round WHERE id=? AND starts='2026-04-06' AND ends='2026-04-12'",Integer.class,vp));
+            db.update("UPDATE besti_plan_round SET starts='2026-04-06',ends='2026-04-07' WHERE id=?",contest);
             var other=(Long)app.team(as(4),new Team(null,0,2026,"invite","另外一队","",4L,null,null,false,"")).getData();
             java.util.function.Supplier<List<?>> vpRows=()->((List<?>)((Map<?,?>)app.view(as(2),2026).getBody().getData())
                 .get("entries")).stream().filter(o->Objects.equals(((Map<?,?>)o).get("round_id"),vp)).toList();
@@ -173,9 +173,13 @@ class TeamPlannerControllerTests {
             }
             app.mark(as(2),new Mark(vp,invite,null,0,"skip",null,"","","",false),null);
             assertEquals("skip",((Map<?,?>)vpRows.get().getFirst()).get("state"));
-            app.mark(as(2),new Mark(vp,invite,null,1,"",null,"","","",false),null);
+            app.mark(as(2),new Mark(vp,invite,null,1,"attended",null,"","","训练赛",false),null);
+            assertEquals("attended",((Map<?,?>)vpRows.get().getFirst()).get("state"));
+            app.mark(as(2),new Mark(vp,invite,null,2,"",null,"","","",false),null);
             assertEquals("official",((Map<?,?>)vpRows.get().getFirst()).get("state"));
-            db.update("UPDATE besti_plan_round SET starts='2026-04-13' WHERE id=?",vp);
+            db.update("UPDATE besti_plan_round SET starts='2026-04-12',ends=NULL WHERE id=?",contest);
+            assertEquals("official",((Map<?,?>)vpRows.get().getFirst()).get("state"));
+            app.round(as(1),new Round(vp,1,2026,"invite","训练",java.time.LocalDate.of(2026,4,15),null,true,null));
             assertTrue(vpRows.get().isEmpty());
             app.mark(as(2),new Mark(contest,invite,null,ver,"",null,"","","",false),null);
             app.mark(as(4),new Mark(vp,other,null,0,"official",null,"","校内比赛","",false),null);

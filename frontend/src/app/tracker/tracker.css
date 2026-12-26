@@ -1,0 +1,19 @@
+.tracker-calendar { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.tracker-stats .ant-card { height: 100%; }
+@media (max-width: 1120px) {
+  .tracker-page-shell .tracker-old-layout { flex-direction: column !important; padding-inline: 12px; }
+  .tracker-old-layout > .ant-layout-content { padding: 0 !important; width: 100%; flex: auto !important; }
+  .tracker-old-layout > .ant-layout-sider {
+    width: 100% !important; min-width: 0 !important; max-width: none !important;
+    flex: auto !important; margin: 16px 0 0 !important;
+  }
+}
+@media (max-width: 767px) {
+  .tracker-page-shell .tracker-old-layout .ant-layout-content .ant-card-body { padding: 12px !important; }
+  .tracker-stats .ant-statistic-content { font-size: 20px; }
+  .tracker-old-layout .ant-form-inline { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+  .tracker-old-layout .ant-form-inline .ant-form-item { margin: 0; min-width: 0; }
+  .tracker-old-layout .ant-form-inline .ant-form-item:nth-child(n+5) { grid-column: 1 / -1; }
+  .tracker-old-layout .ant-form-inline :is(.ant-select,.ant-input,.ant-picker,.ant-btn) { width: 100% !important; }
+  .tracker-old-layout .ant-table-wrapper { width: 100%; margin-inline: 0; }
+}

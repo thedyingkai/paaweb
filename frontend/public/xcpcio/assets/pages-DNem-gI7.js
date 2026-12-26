@@ -1,0 +1,1 @@
+import{Z as e,ct as t,rt as n,ut as r}from"../board.js";n();var i={__name:`index`,setup(n){return t(()=>location.replace(`/competitions`)),(t,n)=>(r(),e(`div`))}};export{i as default};

@@ -93,13 +93,13 @@ export default function CompetitionListClient() {
           const squad = event?.signupMode === 'squad', fixed = event?.signupMode === 'roster';
           const registering = status.key === 'registering';
           const signup = event ? '/contest/signup/' + event.eventId : '';
-          const result = board ? resultsUrl(board.slug) : '';
+          const result = board ? resultsUrl(board.slug, board.format) : '';
           const localRoster = fixed && board && board.total > (event?.signupCount || 0);
           return <article className={styles.event} data-status={status.key} key={board?.slug || 'event-' + event?.eventId}>
             <div className={styles.info}>
               <div className={styles.title}>
                 <span className={styles.status}>{status.text}</span>
-                <h2><Link href={signup || result}>{event?.name || board?.title}</Link></h2>
+                <h2><a href={signup || result}>{event?.name || board?.title}</a></h2>
               </div>
               <div className={styles.meta}>
                 <time dateTime={event ? eventTime(event.eventStart).format() : board?.date}>{event ? schedule(event) : board?.date}</time>

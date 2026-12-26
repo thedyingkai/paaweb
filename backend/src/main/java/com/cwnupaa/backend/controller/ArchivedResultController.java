@@ -41,6 +41,17 @@ public class ArchivedResultController {
                 """, String.class).stream().map(this::read).toList());
     }
 
+    @GetMapping("/{slug}/xcpc")
+    public Result<JsonNode> xcpc(@PathVariable String slug) {
+        var feeds = db.queryForList("""
+                SELECT jsonb_set(f.payload, '{contest,contest_name}', b.summary->'title')::text
+                FROM besti_result_feed f JOIN besti_result_board b ON b.slug=f.board_slug
+                WHERE f.board_slug=? AND b.summary->>'format'='xcpc'
+                """, String.class, slug);
+        if (feeds.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "该场比赛没有提交记录");
+        return Result.success(read(feeds.getFirst()));
+    }
+
     @GetMapping("/{slug}")
     public Result<JsonNode> board(@PathVariable String slug) {
         if (slug.startsWith(HistoricalResultBoards.PREFIX)) {
