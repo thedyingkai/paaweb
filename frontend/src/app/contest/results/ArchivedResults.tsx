@@ -75,7 +75,9 @@ export function PersonalResults({userId}: {userId:string}) {
   if (!response.data.length) return <Empty description="暂无已关联的比赛成绩" />;
   return <Table size="small" rowKey={item => item.board.slug + '/' + item.result.key} dataSource={response.data}
     pagination={false} scroll={{x:590}} columns={[
-      {title:'比赛', render:(_, item) => <a href={link(item.board.slug, item.board.format)}>{item.board.title}</a>},
+      {title:'比赛', render:(_, item) => hasLocalStandings(item.board) || item.board.slug.startsWith('history-')
+        ? <a href={link(item.board.slug, item.board.format)}>{item.board.title}</a>
+        : item.board.title},
       {title:'日期',render:(_, item) => item.board.date},
       {title:'名次',render:(_, item) => rank(item.result)},
       {title:'成绩',render:(_, item) => item.board.format === 'ioi' ? `${item.result.points} 分` : `${item.result.solved} 题 · 罚时 ${item.result.penalty}`},

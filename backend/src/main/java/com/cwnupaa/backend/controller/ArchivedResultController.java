@@ -18,6 +18,10 @@ import java.util.List;
 @RestController
 @RequestMapping("/leaderboard/archive")
 public class ArchivedResultController {
+    // External results are evidence for profiles. Only hosted events and explicitly
+    // marked older school contests have a standings page on this site.
+    private static final String LOCAL_BOARD =
+            "(b.summary->'local' = 'true'::jsonb OR jsonb_typeof(b.summary->'eventId') = 'number')";
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final HistoricalResultBoards history;
@@ -36,9 +40,9 @@ public class ArchivedResultController {
     @GetMapping
     public Result<List<JsonNode>> list() {
         return Result.success(db.queryForList("""
-                SELECT summary::text FROM besti_result_board
-                ORDER BY summary->>'date' DESC, slug
-                """, String.class).stream().map(this::read).toList());
+                SELECT b.summary::text FROM besti_result_board b WHERE %s
+                ORDER BY b.summary->>'date' DESC, b.slug
+                """.formatted(LOCAL_BOARD), String.class).stream().map(this::read).toList());
     }
 
     @GetMapping("/{slug}/xcpc")
@@ -46,8 +50,8 @@ public class ArchivedResultController {
         var feeds = db.queryForList("""
                 SELECT jsonb_set(f.payload, '{contest,contest_name}', b.summary->'title')::text
                 FROM besti_result_feed f JOIN besti_result_board b ON b.slug=f.board_slug
-                WHERE f.board_slug=? AND b.summary->>'format'='xcpc'
-                """, String.class, slug);
+                WHERE f.board_slug=? AND b.summary->>'format'='xcpc' AND %s
+                """.formatted(LOCAL_BOARD), String.class, slug);
         if (feeds.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "该场比赛没有提交记录");
         return Result.success(read(feeds.getFirst()));
     }
@@ -62,8 +66,8 @@ public class ArchivedResultController {
                 SELECT jsonb_build_object('board', b.summary, 'rows', COALESCE((
                     SELECT jsonb_agg(e.detail ORDER BY e.sort_order, e.entry_key)
                     FROM besti_result_entry e WHERE e.board_slug=b.slug), '[]'::jsonb))::text
-                FROM besti_result_board b WHERE b.slug=?
-                """, String.class, slug);
+                FROM besti_result_board b WHERE b.slug=? AND %s
+                """.formatted(LOCAL_BOARD), String.class, slug);
         if (result.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到该场成绩");
         return Result.success(read(result.get(0)));
     }

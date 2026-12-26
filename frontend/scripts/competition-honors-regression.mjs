@@ -67,3 +67,12 @@ assert.equal(resultsUrl('history-1234'), '/standings/history-1234');
 const source = { name: 'XCPCIO', url: 'https://board.xcpcio.com/icpc/2015/pku_online' };
 assert.equal(officialStandings([{name:'CPCFinder', url:'https://example.org'}, source]), source.url);
 assert.equal(officialStandings([{...source, url:'https://board.xcpcio.com.example.org/'}]), undefined);
+
+const leagueFinal = { ...final, slug:'league-final', eventId:2, title:'登峰杯联赛（正式赛）' };
+const leagueWarmup = { ...leagueFinal, slug:'league-warmup', date:'2026-11-27', title:'登峰杯联赛（热身赛）', total:247 };
+const rounds = competitionRows([league], [leagueWarmup, leagueFinal, {slug:'away', format:'xcpc'}]);
+assert.equal(rounds.length, 2);
+assert.equal(rounds[0].board.slug, leagueFinal.slug);
+assert.equal(rounds[1].board.slug, leagueWarmup.slug);
+assert.equal(rounds[1].event, undefined);
+assert.equal(filterCompetitions(rounds, '热身赛', 'all', eventInstant('2026-12-01 00:00:00'))[0].board.total, 247);

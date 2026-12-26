@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { contentSecurityPolicy } from '@/security/contentSecurityPolicy';
-import { officialStandings } from '@/lib/competitions';
+import { officialStandings, type Board } from '@/lib/competitions';
 
 async function historicalSource(uid: string) {
   try {
@@ -24,6 +24,16 @@ export async function GET(request: NextRequest, {params}: {params:Promise<{slug:
   if (history) {
     const url = await historicalSource(slug.slice('history-'.length));
     if (url) return Response.redirect(url, 302);
+  }
+  if (!live && !history) {
+    // Only render the app for a published local XCPC board. Obsolete links
+    // must not open an empty XCPCIO page when the feed is gone.
+    const archive = await fetch((process.env.API_URL || 'http://backend:8080') + '/leaderboard/archive',
+      { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+    if (!Array.isArray(archive?.data)) return new Response(null, {status:503});
+    if (!archive.data.some((b: Board) => b.slug === slug && b.format === 'xcpc')) {
+      return new Response(null, {status:404});
+    }
   }
   const path = live ? live[1] : 'archive/' + slug + (history ? '' : '/xcpc');
   const config = {
