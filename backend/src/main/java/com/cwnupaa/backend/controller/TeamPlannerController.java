@@ -26,7 +26,7 @@ public class TeamPlannerController {
     public TeamPlannerController(JdbcTemplate db) { this.db = db; }
 
     static final Set<String> KINDS = Set.of("winter", "summer", "invite", "online", "regional");
-    static final Set<String> STATES = Set.of("applied", "quota", "signed", "wildcard", "star", "skip", "attended", "absent");
+    static final Set<String> STATES = Set.of("applied", "quota", "signed", "wildcard", "star", "skip", "attended", "absent", "official");
     static final Set<String> AWARDS = Set.of("", "Au", "Ag", "Cu", "Fe");
     record Person(long id, String name, boolean captain) {}
     record Access(long id, boolean manager, Map<Long, Person> members) {}
@@ -104,14 +104,32 @@ public class TeamPlannerController {
         var rounds=db.queryForList("""
             SELECT r.id,r.kind,r.label,r.practice,r.event_id,r.version,
                    to_char(r.starts,'YYYY-MM-DD') AS starts,to_char(r.ends,'YYYY-MM-DD') AS ends,
-                   to_char(e.signup_end,'YYYY-MM-DD HH24:MI') AS deadline
+                   to_char(e.signup_end,'YYYY-MM-DD HH24:MI') AS deadline,
+                   f.contest_id, f.published,
+                   to_char(f.starts_at,'HH24:MI')||'–'||to_char(f.ends_at,'HH24:MI') AS contest_time,
+                   to_char(f.checked_at AT TIME ZONE 'Asia/Shanghai','MM-DD HH24:MI') AS synced_at
             FROM besti_plan_round r LEFT JOIN event e ON r.event_id=e.event_id
+            LEFT JOIN besti_plan_winter_feed f ON f.round_id=r.id
             WHERE r.season=? ORDER BY r.starts NULLS LAST,r.sort_order,r.id
             """,season);
         var teams=db.queryForList("SELECT * FROM besti_plan_team WHERE season=? ORDER BY id",season);
         var marks=db.queryForList("""
-            SELECT p.round_id,p.team_id,p.personal_id,p.state,p.ranking,p.award,p.note,p.practice_name,p.image_id,p.version
-            FROM besti_plan_entry p JOIN besti_plan_round r ON r.id=p.round_id WHERE r.season=?
+            WITH rounds AS (SELECT * FROM besti_plan_round WHERE season=?)
+            SELECT p.round_id,p.team_id,p.personal_id,p.state,p.ranking,p.award,p.note,p.practice_name,
+                   p.image_id,p.version,false AS automatic
+            FROM besti_plan_entry p JOIN rounds r ON r.id=p.round_id WHERE NOT p.auto_conflict
+            UNION ALL
+            SELECT c.round_id,c.team_id,NULL,'official',NULL,'',COALESCE(p.note,c.contests),'',NULL,0,true
+            FROM besti_plan_vp_conflict c JOIN rounds r ON r.id=c.round_id
+            LEFT JOIN besti_plan_entry p ON p.round_id=c.round_id AND p.team_id=c.team_id
+            WHERE p.id IS NULL OR p.auto_conflict
+            UNION ALL
+            SELECT w.round_id,NULL,u.user_id,CASE WHEN w.attended THEN 'attended' ELSE 'absent' END,
+                   NULL,'','','',NULL,0,true
+            FROM rounds r JOIN besti_plan_winter_result w ON w.round_id=r.id
+            JOIN besti_plan_winter_users u ON u.event_id=r.event_id AND u.uid=w.uid::text
+            WHERE r.kind='winter' AND NOT EXISTS
+              (SELECT 1 FROM besti_plan_entry p WHERE p.round_id=r.id AND p.personal_id=u.user_id)
             """,season);
         var signups=db.queryForList("""
             SELECT DISTINCT p.event_id,p.user_id,p.status
@@ -142,7 +160,12 @@ public class TeamPlannerController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).varyBy("Cookie")
             .body(Result.success(Map.of("me",a.id(),"manager",a.manager(),"people",a.members().values(),
                 "teams",teams,"rounds",rounds,"entries",marks,"signups",signups,"events",events,"schedule",schedule,
-                "seasons",db.queryForList("SELECT season FROM besti_plan_team UNION SELECT season FROM besti_plan_round ORDER BY season DESC",Integer.class))));
+                "seasons",db.queryForList("""
+                    SELECT season FROM besti_plan_team UNION SELECT season FROM besti_plan_round
+                    UNION SELECT EXTRACT(YEAR FROM event_start)::int FROM event WHERE type='NOWCODER'
+                      AND is_team=0 AND signup_mode='squad' AND status=1 AND name LIKE '%牛客寒假%'
+                      AND event_start IS NOT NULL ORDER BY season DESC
+                    """,Integer.class))));
     }
 
     private void lockSeason(int year,String kind) {
@@ -246,6 +269,12 @@ public class TeamPlannerController {
             VALUES(?,?,?,?,?,?,?) RETURNING id
             """,Long.class,r.season(),r.kind(),label,r.starts(),r.ends(),r.practice(),r.eventId()));
         check(r.kind().equals(old.get("kind")) && r.season()==((Number)old.get("season")).intValue(),BAD_REQUEST,"不能更改赛季或类别");
+        if ("winter".equals(r.kind()) && Boolean.TRUE.equals(db.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM besti_plan_winter_feed WHERE round_id=?)",Boolean.class,r.id()))) {
+            check(Objects.equals(old.get("event_id"),r.eventId()) && r.ends()==null &&
+                r.starts()!=null && java.sql.Date.valueOf(r.starts()).equals(old.get("starts")),
+                BAD_REQUEST,"该场日期与报名赛事由牛客同步");
+        }
         if (!Objects.equals(old.get("event_id"),r.eventId()) || !Objects.equals(old.get("practice"),r.practice()))
             empty("round",r.id());
         db.update("UPDATE besti_plan_round SET label=?,starts=?,ends=?,practice=?,event_id=?,version=version+1 WHERE id=?",
@@ -253,6 +282,7 @@ public class TeamPlannerController {
         return Result.success(r.id());
     }
     private void empty(String type,long id) {
+        db.update("DELETE FROM besti_plan_entry WHERE auto_conflict AND "+type+"_id=?",id);
         check(db.queryForList("SELECT 1 FROM besti_plan_entry WHERE "+type+"_id=? LIMIT 1",id).isEmpty(),CONFLICT,"已有登记，请先清空对应的记录");
     }
     @DeleteMapping("/{table:teams|rounds}/{id}")
@@ -295,22 +325,23 @@ public class TeamPlannerController {
             editable(a,t);
             check(r.get("season").equals(t.get("season")) && r.get("kind").equals(t.get("kind")),BAD_REQUEST,"队伍与场次不匹配");
             if (vp) {
-                check(clear || "attended".equals(state) || "skip".equals(state),
-                    BAD_REQUEST,"VP 训练只可选择已参加或未参加");
+                check(clear || Set.of("attended","skip","official").contains(state),
+                    BAD_REQUEST,"VP 训练只可选择已参加、未参加或有正式比赛");
             } else {
-                check(!"absent".equals(state),BAD_REQUEST,"请选择队伍参赛状态");
+                check(!Set.of("absent","official").contains(state),BAD_REQUEST,"请选择队伍参赛状态");
                 check(!"quota".equals(state) || "regional".equals(r.get("kind")),BAD_REQUEST,"仅区域赛和总决赛可登记已有名额");
             }
             check(clear || Set.of("signed","star","attended").contains(state) || m.ranking()==null && award.isEmpty(),
                 BAD_REQUEST,"未参赛时不能登记名次和奖牌");
         }
         var rows=db.queryForList("""
-            SELECT id,version FROM besti_plan_entry WHERE round_id=? AND (team_id=? OR personal_id=?) FOR UPDATE
+            SELECT id,version,auto_conflict FROM besti_plan_entry WHERE round_id=? AND (team_id=? OR personal_id=?) FOR UPDATE
             """,m.roundId(),m.teamId(),m.personalId());
         var old=rows.isEmpty()?null:rows.getFirst();
-        revision(old,m.version());
+        boolean linked=old!=null && Boolean.TRUE.equals(old.get("auto_conflict"));
+        revision(linked?null:old,m.version());
         if (clear) {
-            if (old!=null) db.update("DELETE FROM besti_plan_entry WHERE id=?",old.get("id"));
+            if (old!=null && !linked) db.update("DELETE FROM besti_plan_entry WHERE id=?",old.get("id"));
             return Result.success(0);
         }
         Object id;
@@ -322,7 +353,7 @@ public class TeamPlannerController {
         } else {
             id=old.get("id");
             db.update("""
-                UPDATE besti_plan_entry SET state=?,ranking=?,award=?,note=?,practice_name=?,updated_by=?,updated_at=now(),version=version+1 WHERE id=?
+                UPDATE besti_plan_entry SET auto_conflict=false,state=?,ranking=?,award=?,note=?,practice_name=?,updated_by=?,updated_at=now(),version=version+1 WHERE id=?
                 """,state,m.ranking(),award,note,practice,a.id(),id);
         }
         if(file!=null && !file.isEmpty()) {

@@ -36,8 +36,8 @@ import "./planner.css";
 
 const categories = {
   winter: "牛客寒假",
-  summer: "牛客暑假多校",
   invite: "邀请赛 / 市赛",
+  summer: "牛客暑假多校",
   online: "网络赛",
   regional: "区域赛",
 };
@@ -69,8 +69,13 @@ type Round = {
   practice: boolean;
   event_id: number | null;
   deadline: string | null;
+  contest_id: number | null;
+  contest_time: string | null;
+  synced_at: string | null;
+  published: boolean | null;
 };
 type Mark = {
+  automatic: boolean;
   round_id: number;
   team_id: number | null;
   personal_id: number | null;
@@ -118,6 +123,7 @@ const states: Record<string, string> = {
   skip: "不参加",
   attended: "已参加",
   absent: "缺席",
+  official: "有正式比赛",
 };
 const medals: Record<string, string> = {
   Au: "金牌",
@@ -157,6 +163,7 @@ const statusText = (mark: Mark, vp: boolean) =>
     mark.ranking ? "第 " + mark.ranking + " 名" : "",
     medals[mark.award],
     mark.note,
+    mark.automatic ? (vp ? "来自赛事报名" : "来自牛客总榜") : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -188,13 +195,19 @@ function RegistrationCell({
               className={
                 "tp-status is-" +
                 row.state +
-                (row.award ? " award-" + row.award : "")
+                (!vp && row.award ? " award-" + row.award : "")
               }
             >
               {row.state === "star" && "★ "}
-              {medals[row.award] || stateLabel(row.state, vp)}
-              {row.ranking && " #" + row.ranking}
+              {(!vp && medals[row.award]) || stateLabel(row.state, vp)}
+              {!vp && row.ranking && " #" + row.ranking}
             </span>
+            {vp && (row.award || row.ranking) && (
+              <small>
+                {medals[row.award]}
+                {row.ranking && " #" + row.ranking}
+              </small>
+            )}
             {row.note && <small>{row.note}</small>}
           </>
         ) : (
@@ -239,6 +252,14 @@ export default function Planner() {
     try {
       const b = await teamApi<Board>("/planner?season=" + season);
       if (key === generation.current) {
+        const latest = b.seasons[0];
+        if (latest && season > latest) {
+          const url = new URL(window.location.href);
+          url.searchParams.set("season", String(latest));
+          window.history.replaceState(null, "", url);
+          setSeason(latest);
+          return;
+        }
         if (firstLoad.current) {
           const params = new URLSearchParams(window.location.search);
           const hasSeason =
@@ -435,12 +456,12 @@ export default function Planner() {
       ...(b?.schedule.archiveYears || []),
       season,
       ...archive.rows.map((t) => t.year).filter((y) => y < newest),
-      ...(b?.manager && newest < 2100 ? [newest + 1] : []),
     ]),
   ].sort((a, z) => z - a);
   function changeSeason(y: number) {
     const next = b?.schedule.upcoming.find((r) => r.season === y);
     const target =
+      !vp &&
       next &&
       y > season &&
       !b?.schedule.upcoming.some((r) => r.season === y && r.kind === kind) &&
@@ -707,6 +728,9 @@ export default function Planner() {
                 {winter &&
                   events.map((id) => {
                     const status = signup(current, id);
+                    const source = rounds.find(
+                      (r) => r.event_id === id && r.contest_id,
+                    );
                     return (
                       <div className="tp-event" key={id}>
                         <div>
@@ -720,6 +744,24 @@ export default function Planner() {
                               "待定"}{" "}
                             · 北京时间
                           </span>
+                          {source && (
+                            <a
+                              className="tp-source"
+                              href={
+                                "https://ac.nowcoder.com/acm/contest/series-rank/index?seriesKey=" +
+                                String(season).slice(-2) +
+                                "winter"
+                              }
+                              rel="noopener noreferrer"
+                              target="_blank"
+                              title={
+                                "按报名 UID 同步出勤 · 最近检查 " +
+                                source.synced_at
+                              }
+                            >
+                              牛客总榜 ↗
+                            </a>
+                          )}
                         </div>
                         <Link href={eventUrl(id)}>
                           {status === "approved"
@@ -754,7 +796,7 @@ export default function Planner() {
                     )}
                     <span>
                       {showPractice
-                        ? "点击截图可放大。队长可点击单元格填写训练赛、队排和参赛备注。"
+                        ? "与已报名赛事撞期时自动标记「有正式比赛」。"
                         : rankedSeries
                           ? "各场仅列牛客总榜记录的名次，赛后 VP 见多校备注。"
                           : "每类比赛每人限一队，每队最多三人。队长点击场次登记进度和临时换人，正式报名请按主办方要求办理。"}
@@ -820,6 +862,27 @@ export default function Planner() {
                                   {dateText(r)}
                                 </small>
                               </button>
+                              {r.contest_id && (
+                                <a
+                                  className="tp-time"
+                                  href={
+                                    "https://ac.nowcoder.com/acm/contest/" +
+                                    r.contest_id
+                                  }
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={
+                                    r.label + " 牛客赛程 " + r.contest_time
+                                  }
+                                  title={
+                                    r.published
+                                      ? "已出榜 · 自动同步出勤"
+                                      : "赛后按牛客总榜同步出勤"
+                                  }
+                                >
+                                  {r.contest_time} ↗
+                                </a>
+                              )}
                             </th>
                           ))}
                         </tr>
@@ -1027,24 +1090,6 @@ export default function Planner() {
                     }
                   />
                 )}
-                <div className="tp-foot">
-                  {winter ? (
-                    "报名名单与站内赛事同步，参与场次只统计已确认出勤的场次。"
-                  ) : rankedSeries ? (
-                    "总排名按牛客多校总榜展示。"
-                  ) : (
-                    <>
-                      {!showPractice && <span>★ 打星</span>}
-                      <span>Au 金牌</span>
-                      <span>Ag 银牌</span>
-                      <span>Cu 铜牌</span>
-                      <span>Fe 优胜奖</span>
-                      <span>数字为队伍排名</span>
-                      <span>本表不改动荣誉墙与积分</span>
-                    </>
-                  )}
-                  {manager && <span>点击场次表头可编辑</span>}
-                </div>
               </>
             )}
           </section>
@@ -1210,7 +1255,7 @@ function Editor({
     return save("/entries", data);
   }
   const target = team || r;
-  const canRemove = !!target || (!!m && !readonly);
+  const canRemove = !!target || (!!m && !m.automatic && !readonly);
   return (
     <Modal
       open
@@ -1301,12 +1346,18 @@ function Editor({
                 <input
                   type="date"
                   name="starts"
+                  readOnly={!!r?.contest_id}
                   defaultValue={r?.starts || ""}
                 />
               </label>
               <label>
                 结束日期
-                <input type="date" name="ends" defaultValue={r?.ends || ""} />
+                <input
+                  type="date"
+                  name="ends"
+                  readOnly={!!r?.contest_id}
+                  defaultValue={r?.ends || ""}
+                />
               </label>
             </div>
             {kind === "invite" && (
@@ -1319,8 +1370,11 @@ function Editor({
             )}
             {winter && (
               <label>
-                关联个人报名赛事
+                {r?.contest_id
+                  ? "关联个人报名赛事（日期由牛客同步）"
+                  : "关联个人报名赛事"}
                 <Select
+                  disabled={!!r?.contest_id}
                   value={eventId}
                   onChange={setEvent}
                   placeholder="选择牛客寒假赛事"
@@ -1346,6 +1400,12 @@ function Editor({
                   .filter(Boolean)
                   .join(" / ")}
             </span>
+            {m?.automatic && (
+              <small className="tp-muted">
+                {isVp ? "来自赛事报名" : "来自牛客总榜"}
+                ，手动保存后以此处记录为准。
+              </small>
+            )}
             {readonly ? (
               <p>{m && statusText(m, isVp)}</p>
             ) : (
@@ -1359,14 +1419,16 @@ function Editor({
                       buttonStyle="solid"
                       value={state}
                       onChange={(e) => setState(e.target.value)}
-                      options={["attended", "skip"].map((value) => ({
-                        value,
-                        label: stateLabel(value, true),
-                      }))}
+                      options={["attended", "skip", "official"].map(
+                        (value) => ({
+                          value,
+                          label: stateLabel(value, true),
+                        }),
+                      )}
                     />
                   </div>
                 )}
-                {isVp && (
+                {isVp && canRank && (
                   <label>
                     VP 训练赛名称
                     <Input
@@ -1436,7 +1498,9 @@ function Editor({
                         : isVp
                           ? state === "skip"
                             ? "未参加原因（选填）"
-                            : "训练说明或撞赛人数（选填）"
+                            : state === "official"
+                              ? "正式比赛或参赛人数（选填）"
+                              : "训练说明（选填）"
                           : "临时换人、外卡或打星情况（选填）"
                     }
                   />

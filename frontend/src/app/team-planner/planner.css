@@ -13,7 +13,6 @@
 .tp-summary,
 .tp-event,
 .tp-fields,
-.tp-foot,
 .tp-actions {
   display: flex;
   flex-wrap: wrap;
@@ -129,7 +128,6 @@
 .tp-summary span,
 .tp-help,
 .tp-event span,
-.tp-foot,
 .tp-muted {
   color: var(--muted);
 }
@@ -323,6 +321,7 @@
   background: #f0eafd;
   color: #6940b0;
 }
+.tp .is-skip,
 .tp .is-absent {
   background: #fff1ef;
   color: #b0432e;
@@ -343,10 +342,22 @@
   background: #f3f4f5;
   color: #596675;
 }
-.tp-foot {
-  padding: 15px 24px;
+.tp .is-official {
+  color: #95510c;
+  background: #fff0d5;
+}
+.tp .tp-source {
+  display: inline-block;
   font-size: 13px;
-  gap: 6px 18px;
+  margin-left: 12px;
+}
+.tp .tp-time {
+  display: block;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  margin-top: 4px;
+  color: #265fa3;
 }
 .tp-form {
   padding-top: 12px;
@@ -438,9 +449,6 @@
   }
   .tp .tp-name {
     width: 111px;
-  }
-  .tp-foot {
-    padding: 12px 14px;
   }
 }
 .tp .tp-group .tp-lineup {
@@ -676,7 +684,13 @@
   display: inline-flex;
 }
 .tp-vp-field .ant-radio-button-wrapper {
-  padding-inline: 24px;
+  padding-inline: clamp(6px, 2vw, 18px);
+}
+@media (max-width: 400px) {
+  .tp-vp-field .ant-radio-button-wrapper {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
 }
 @media (max-width: 760px) {
   .tp .tp-camp-list {

@@ -80,5 +80,8 @@ export function buildMemberCards(rows: MemberAppointment[], role = 'all', status
       appointments,
     });
   }
-  return cards;
+  // Only the selected role counts. A current team member may be a former captain.
+  return cards.sort((a, b) =>
+    (statusOrder[a.appointments[0].positionStatus ?? ''] ?? 3)
+    - (statusOrder[b.appointments[0].positionStatus ?? ''] ?? 3));
 }

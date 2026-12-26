@@ -12,8 +12,8 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261226-besti-r48 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261226-besti-r48 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261226-besti-r49 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261226-besti-r49 frontend
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
@@ -34,7 +34,11 @@ docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_U
 
 赛季筛选优先使用该赛季的组队表。更早的赛季若只有 ICPC、CCPC 历史参赛记录，页面只读展示已有阵容，不据此推断队长或报名状态。「只看我的」按已关联的账号筛选。牛客暑期多校的总排名和单场排名分开存储，多校备注只在对应队伍下展示。VP 截图可点开预览，直达链接为 /team-planner?season=2026&tab=invite&view=vp。
 
-牛客寒假以开赛年份归季，2027 年寒假属于 2027–2028 赛季。2026–2027 赛季的区域赛包括杭州 EC-Final 和 CCPCF。「已有名额」与「已报名」分开登记。未定日期的区域赛在该赛季结束前显示为剩余场次。升级前先执行上面的组队表迁移。迁移保留寒假场次 ID、关联赛事和出勤记录。往届牛客名单保存在 besti_plan_roster 表中，按赛季和用户或队伍去重，同一队伍的阵容变更用 lineup 区分。VP 训练仅登记已参加或未参加，队排和等效奖牌仅适用于已参加的队伍。
+牛客寒假以开赛年份归季，2027 年寒假属于 2027–2028 赛季。2026–2027 赛季的区域赛包括杭州 EC-Final 和 CCPCF。「已有名额」与「已报名」分开登记。未定日期的区域赛在该赛季结束前显示为剩余场次。升级前先执行上面的组队表迁移。迁移保留寒假场次 ID、关联赛事和出勤记录。往届牛客名单保存在 besti_plan_roster 表中，按赛季和用户或队伍去重，同一队伍的阵容变更用 lineup 区分。
+
+VP 从 2027 赛季起在首次建立赛季时生成 13 个周六，首场为 3 月第二个周六。可以调期或删除，重复迁移不会补回删掉的场次。同队的邀请赛或市赛处于已报名、打星或已参加状态时，日期重叠的训练自动标为「有正式比赛」。另两种状态为已参加、未参加。只有已参加可填队排和等效奖牌。
+
+2027 牛客寒假六场（143814–143819）从牛客公开赛程与总榜 27winter 每小时更新至 2027 年 3 月底。后端需能通过 HTTPS 访问 ac.nowcoder.com。只为校内已确认报名且 UID 唯一的队员同步出勤。仅采用结算后明确的出勤值，未匹配或请求失败时保留已有记录。手动记录优先，清空手动记录后恢复自动结果。
 
 回归测试 `TeamPlannerControllerTests` 支持本机临时 PostgreSQL。将 `PLANNER_TEST_PORT` 设为临时实例映射到回环地址的端口，测试会在独立事务中创建测试 schema，执行结束时回滚。
 

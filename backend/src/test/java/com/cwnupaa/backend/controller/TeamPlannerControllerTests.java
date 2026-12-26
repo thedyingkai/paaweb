@@ -76,15 +76,16 @@ class TeamPlannerControllerTests {
                 CREATE TABLE event(event_id bigint PRIMARY KEY,name text,type text,signup_mode text,is_team smallint,
                   status smallint,event_start timestamp,signup_end timestamp);
                 INSERT INTO event VALUES (3,'2027 牛客寒假算法基础集训营','NOWCODER','squad',0,1,'2027-01-27','2027-01-04');
-                CREATE TABLE signup_personal(event_id bigint,user_id bigint,status text);
-                INSERT INTO signup_personal VALUES (3,2,'approved'),(3,3,'pending');
+                CREATE TABLE signup_personal(event_id bigint,user_id bigint,status text,contest_account text);
+                INSERT INTO signup_personal VALUES (3,2,'approved','12345'),(3,3,'pending','23456');
                 """);
             db.execute(migration);
             long original=db.queryForObject("SELECT min(id) FROM besti_plan_round WHERE kind='winter'",Long.class);
             db.update("UPDATE besti_plan_round SET season=2026 WHERE kind='winter'");
             db.execute(migration);
             db.execute(migration);
-            assertEquals(18,db.queryForObject("SELECT count(*) FROM besti_plan_round",Integer.class));
+            assertEquals(13,db.queryForObject("SELECT count(*) FROM besti_plan_round WHERE practice AND season=2027 AND extract(isodow FROM starts)=6 AND starts BETWEEN '2027-03-13' AND '2027-06-05'",Integer.class));
+            assertEquals(31,db.queryForObject("SELECT count(*) FROM besti_plan_round",Integer.class));
             assertEquals(original,db.queryForObject("SELECT min(id) FROM besti_plan_round WHERE kind='winter' AND season=2027",Long.class));
             assertEquals(6,db.queryForObject("SELECT count(*) FROM besti_plan_round WHERE kind='winter' AND season=2027",Integer.class));
             assertEquals(1,db.queryForObject("SELECT count(*) FROM besti_plan_round WHERE season=2026 AND kind='regional' AND label LIKE '%EC-Final%' AND ends='2027-01-28'",Integer.class));
@@ -152,6 +153,34 @@ class TeamPlannerControllerTests {
             long invite=(Long)app.team(as(2),new Team(null,0,2026,"invite","测试队","",2L,3L,null,false,"")).getData();
             long vp=(Long)app.round(as(1),new Round(null,0,2026,"invite","训练",null,null,true,null)).getData();
             long contest=(Long)app.round(as(1),new Round(null,0,2026,"invite","比赛",null,null,false,null)).getData();
+            db.update("UPDATE besti_plan_round SET starts='2026-04-11' WHERE id=?",vp);
+            db.update("UPDATE besti_plan_round SET starts='2026-04-10',ends='2026-04-12' WHERE id=?",contest);
+            var other=(Long)app.team(as(4),new Team(null,0,2026,"invite","另外一队","",4L,null,null,false,"")).getData();
+            java.util.function.Supplier<List<?>> vpRows=()->((List<?>)((Map<?,?>)app.view(as(2),2026).getBody().getData())
+                .get("entries")).stream().filter(o->Objects.equals(((Map<?,?>)o).get("round_id"),vp)).toList();
+            assertThrows(ResponseStatusException.class,()->app.mark(as(2),new Mark(contest,invite,null,0,"official",null,"","","",false),null));
+            int ver=0;
+            for(String status:List.of("applied","signed","star","attended","skip","wildcard","signed")) {
+                app.mark(as(2),new Mark(contest,invite,null,ver++,status,null,"","","",false),null);
+                var conflicts=vpRows.get();
+                if (Set.of("signed","star","attended").contains(status)) {
+                    assertEquals(1,conflicts.size());
+                    var row=(Map<?,?>)conflicts.getFirst();
+                    assertEquals(invite,row.get("team_id"));
+                    assertEquals("official",row.get("state"));
+                    assertEquals(true,row.get("automatic"));
+                } else assertTrue(conflicts.isEmpty());
+            }
+            app.mark(as(2),new Mark(vp,invite,null,0,"skip",null,"","","",false),null);
+            assertEquals("skip",((Map<?,?>)vpRows.get().getFirst()).get("state"));
+            app.mark(as(2),new Mark(vp,invite,null,1,"",null,"","","",false),null);
+            assertEquals("official",((Map<?,?>)vpRows.get().getFirst()).get("state"));
+            db.update("UPDATE besti_plan_round SET starts='2026-04-13' WHERE id=?",vp);
+            assertTrue(vpRows.get().isEmpty());
+            app.mark(as(2),new Mark(contest,invite,null,ver,"",null,"","","",false),null);
+            app.mark(as(4),new Mark(vp,other,null,0,"official",null,"","校内比赛","",false),null);
+            assertEquals(false,((Map<?,?>)vpRows.get().getFirst()).get("automatic"));
+            app.mark(as(4),new Mark(vp,other,null,1,"",null,"","","",false),null);
             for(String state:List.of("applied","quota","signed","wildcard","star","absent")) {
                 var ex=assertThrows(ResponseStatusException.class,()->app.mark(as(2),new Mark(vp,invite,null,0,state,null,"","","",false),null));
                 assertEquals(400,ex.getStatusCode().value());
@@ -171,10 +200,24 @@ class TeamPlannerControllerTests {
             app.mark(as(2),new Mark(vp,invite,null,2,"",null,"","","",false),null);
             assertEquals(0,db.queryForObject("SELECT count(*) FROM besti_plan_entry WHERE round_id=?",Integer.class,vp));
             long w=db.queryForObject("SELECT min(id) FROM besti_plan_round WHERE kind='winter'",Long.class);
+            db.update("INSERT INTO besti_plan_winter_feed(round_id,contest_id,starts_at,ends_at,published) VALUES (?,143814,'2027-01-27 14:00','2027-01-27 18:00',true)",w);
+            db.update("INSERT INTO besti_plan_winter_result VALUES (?,12345,false),(?,23456,true)",w,w);
+            java.util.function.Supplier<List<?>> winterRows=()->(List<?>)((Map<?,?>)app.view(as(2),2027).getBody().getData()).get("entries");
+            assertEquals(1,winterRows.get().size());
+            assertEquals("absent",((Map<?,?>)winterRows.get().getFirst()).get("state"));
+            db.update("INSERT INTO signup_personal VALUES(3,4,'approved','12345')");
+            assertTrue(winterRows.get().isEmpty());
+            db.update("DELETE FROM signup_personal WHERE user_id=4");
             var yes=new Mark(w,null,2L,0,"attended",null,"","","",false);
             assertThrows(ResponseStatusException.class,()->app.mark(as(2),yes,null));
             assertThrows(ResponseStatusException.class,()->app.mark(as(1),new Mark(w,null,3L,0,"attended",null,"","","",false),null));
             app.mark(as(1),yes,null);
+            assertEquals(1,winterRows.get().size());
+            assertEquals("attended",((Map<?,?>)winterRows.get().getFirst()).get("state"));
+            assertEquals(false,((Map<?,?>)winterRows.get().getFirst()).get("automatic"));
+            db.update("DELETE FROM besti_plan_round WHERE season=2027 AND practice AND sort_order=3");
+            db.execute(migration);
+            assertEquals(12,db.queryForObject("SELECT count(*) FROM besti_plan_round WHERE season=2027 AND practice",Integer.class));
             assertEquals(1,db.queryForObject("SELECT count(*) FROM besti_plan_entry WHERE state='attended'",Integer.class));
             assertEquals(1,db.queryForObject("SELECT count(*) FROM signup_personal WHERE status='approved'",Integer.class));
         });

@@ -19,9 +19,6 @@ const publicTeamLinks = [
   { href: '/intro', label: '校队简介' }, { href: '/member', label: '校队成员' },
   { href: '/join-team', label: '申请入队' }, { href: '/certificate', label: '证书' },
 ];
-const notices = [
-  { href: '/notice', label: '通知' }, { href: '/news', label: '新闻' }, { href: '/publicity', label: '公示' },
-];
 const trainingLinks = [
   { href: '/training', label: '培训' }, { href: '/tracker', label: '训练记录' }, { href: '/rank', label: '积分排名' },
 ];
@@ -59,6 +56,8 @@ const SiteHeader = ({ transparent = false, onBrandClick }: SiteHeaderProps) => {
   };
 
   const isActive = (path: string) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'));
+  const activeLink = (path: string) => isActive(path) ||
+    (path === '/notice' && (isActive('/news') || isActive('/publicity')));
   const navStyle = (active: boolean): React.CSSProperties => ({
     color: transparent ? (active ? '#fff' : 'rgba(255,255,255,.82)') : (active ? '#1677ff' : '#486174'),
     fontWeight: active ? 700 : 500,
@@ -78,9 +77,9 @@ const SiteHeader = ({ transparent = false, onBrandClick }: SiteHeaderProps) => {
     ? [...publicTeamLinks, { href: '/team-planner', label: '组队与报名' }]
     : publicTeamLinks;
   const mobileLinks = [
-    { href: '/', label: '首页' }, { href: '/competitions', label: '赛事' },
+    { href: '/', label: '首页' }, { href: '/notice', label: '公告' }, { href: '/competitions', label: '赛事' },
     { href: '/honor', label: '荣誉墙' }, { href: '/community', label: '交流区' },
-    ...teamLinks, ...trainingLinks, ...notices,
+    ...teamLinks, ...trainingLinks,
     ...(isAuthenticated && profileUserId ? [{ href: '/profile/' + profileUserId, label: '个人主页' }] : []),
     { href: '/team-space', label: '参赛档案' },
     ...(isAdmin ? [{ href: '/admin', label: '控制面板' }] : []),
@@ -95,7 +94,7 @@ const SiteHeader = ({ transparent = false, onBrandClick }: SiteHeaderProps) => {
         <nav className="site-nav-links" aria-label="主导航">
           <Link href="/" style={navStyle(isActive('/'))}>首页</Link>
           {group('校队', teamLinks)}
-          {group('公告', notices)}
+          <Link href="/notice" style={navStyle(activeLink('/notice'))}>公告</Link>
           <Link href="/competitions" style={navStyle(isActive('/competitions') || isActive('/contest'))}>赛事</Link>
           {group('训练', trainingLinks)}
           <Link href="/honor" style={navStyle(isActive('/honor'))}>荣誉墙</Link>
@@ -120,7 +119,7 @@ const SiteHeader = ({ transparent = false, onBrandClick }: SiteHeaderProps) => {
       >
         <nav className="site-mobile-nav">
           {mobileLinks.map((item) => (
-            <Link key={item.href} href={item.href} onClick={closeMobile} className={isActive(item.href) ? 'is-active' : ''}>
+            <Link key={item.href} href={item.href} onClick={closeMobile} className={activeLink(item.href) ? 'is-active' : ''}>
               {item.label}
             </Link>
           ))}

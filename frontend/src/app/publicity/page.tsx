@@ -1,10 +1,5 @@
-import { Metadata } from 'next';
-import NoticeListClient from '../notice/NoticeListClient';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = {
-  title: { absolute: '公示' },
-};
-
-export default function PublicityPage() {
-  return <NoticeListClient type="publicity" />;
+export default function AnnouncementListAlias() {
+  redirect('/notice');
 }

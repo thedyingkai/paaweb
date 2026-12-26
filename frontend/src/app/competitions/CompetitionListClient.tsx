@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from 'react';
+import MoreActions from '../components/MoreActions';
 import Link from 'next/link';
 import { Alert, Button, Empty, Input, Skeleton, Tag } from 'antd';
 import { SearchOutlined, TeamOutlined } from '@ant-design/icons';
@@ -61,9 +62,11 @@ export default function CompetitionListClient() {
   return <ActivityLayout><section className={styles.page}>
     <header className={styles.heading}>
       <div><h1>赛事</h1><p>比赛报名、参赛名单与成绩查询</p></div>
-      <nav className={styles.links} aria-label="赛事相关功能">
-        <Link href="/team-space">我的参赛档案</Link><Link href="/honor">校队荣誉墙</Link><Link href="/community">校队交流区</Link>
-      </nav>
+      <MoreActions items={[
+        { href: '/team-space', label: '我的参赛档案' },
+        { href: '/honor', label: '校队荣誉墙' },
+        { href: '/community', label: '校队交流区' },
+      ]} />
     </header>
 
     <Skeleton loading={loading} active paragraph={{ rows: 5 }}>

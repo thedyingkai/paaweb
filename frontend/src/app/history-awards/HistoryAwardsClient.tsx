@@ -3,6 +3,7 @@ import { pointsOnly } from '@/lib/awardCounts';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Checkbox, Empty, Form, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
+import MoreActions from '../components/MoreActions';
 import Link from 'next/link';
 import SiteHeader from '../components/SiteHeader';
 import { teamApi, teamError } from '@/lib/besti';
@@ -126,12 +127,15 @@ export default function HistoryAwardsClient({admin = false}: {admin?: boolean}) 
     claimForm.setFieldsValue({memberIndex:available.length===1?available[0].index:undefined});setClaimHonor(h);
   };
   const body=<>
-    <Typography.Title level={2}>{admin?'历史战绩归属管理':'认领历史战绩'}</Typography.Title>
+    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap',marginBottom:12}}>
+      <Typography.Title level={2} style={{margin:0}}>{admin?'历史战绩归属管理':'认领历史战绩'}</Typography.Title>
+      <MoreActions items={[
+        { href: '/honor', label: '校队荣誉墙' },
+        { href: '/team-space', label: '我的参赛档案' },
+        !admin && data?.manager && { href: '/admin/history-awards', label: '管理归属与审核' },
+      ]} />
+    </div>
     <Typography.Paragraph type="secondary">将 ICPC、CCPC 历史战绩关联到实际参赛者。正式奖项、打星成绩和参赛经历分别保留原始记录。</Typography.Paragraph>
-    <Space wrap style={{marginBottom:16}}>
-      <Link href="/honor">查看学校历史战绩</Link><Link href="/team-space">我的参赛档案</Link>
-      {!admin && data?.manager && <Link href="/admin/history-awards">管理归属与审核</Link>}
-    </Space>
     {error && <Alert type="error" showIcon title={error} action={<Space><Link href="/login">登录</Link><Button onClick={()=>void load()}>重试</Button></Space>} style={{marginBottom:16}} />}
     {data && <>
       <Alert type="info" showIcon style={{marginBottom:20}} title={admin?'完整名单按学校、学号和姓名精确匹配；成员自行认领需人工审核。':'请认领你本人参加的比赛，说明队伍、参赛身份并提供证明链接。审核通过后进入个人档案。'} description={admin?'未注册或尚未通过实名审核的成员会保留为待关联，在身份审核通过后自动补关联。':'普通参赛学生也可以认领奖项；认领不会授予校队成员资格。'} />

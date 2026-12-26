@@ -21,6 +21,7 @@ import {
   Typography,
   message,
 } from "antd";
+import MoreActions from '../components/MoreActions';
 import Link from "next/link";
 import axios from "axios";
 import SiteHeader from "../components/SiteHeader";
@@ -278,11 +279,12 @@ export default function TeamSpaceClient() {
                       队长统一登记
                     </Button>
                   )}
-                  {identity.communityAccess && <Link href="/community">进入校队交流区</Link>}
-                  <Link href="/contest/signup">报名公开赛事</Link>
-                  <Link href="/competitions">查看赛事范围</Link>
-                  <Link href="/history-awards">认领历史战绩</Link>
-                  {identity.moderator && <Link href="/admin/history-awards">历史战绩归属管理</Link>}
+                  <MoreActions items={[
+                    { href: "/competitions", label: "赛事报名" },
+                    { href: "/history-awards", label: "认领历史战绩" },
+                    identity.communityAccess && { href: "/community", label: "校队交流区" },
+                    identity.moderator && { href: "/admin/history-awards", label: "历史战绩归属管理" },
+                  ]} />
                 </Space>
                 <Table
                   rowKey="id"

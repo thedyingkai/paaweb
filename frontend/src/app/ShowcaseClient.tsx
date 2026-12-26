@@ -1,4 +1,5 @@
 "use client";
+import { noticeCategory } from '@/lib/notice-category';
 import type { HonorItem } from '@/lib/honor-highlights';
 import { responsivePhoto, type PhotoSize } from '@/lib/site-photos';
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
@@ -10,12 +11,9 @@ import {
     ArrowDownOutlined, 
     UserOutlined, 
     GlobalOutlined,
-    NotificationOutlined,
     BookOutlined,
     CalendarOutlined,
     ClockCircleOutlined,
-    FileTextOutlined,
-    FireOutlined,
 } from '@ant-design/icons';
 import axios from 'axios';
 import dayjs from 'dayjs';
@@ -113,8 +111,6 @@ interface ShowcaseProps {
     initialHonors: HonorItem[];
     bestHonorIds: string[];
     initialNotices: NoticeItem[];
-    initialNews: NoticeItem[];
-    initialPublicity: NoticeItem[];
     initialTrainings: TrainingItem[];
     initialEvents: EventItem[];
     initialCadres: MemberAppointment[];
@@ -187,8 +183,6 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     initialHonors,
     bestHonorIds,
     initialNotices,
-    initialNews,
-    initialPublicity,
     initialTrainings,
     initialEvents,
     initialCadres
@@ -219,8 +213,6 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     }, []);
     const [honorsList, setHonorsList] = useState<HonorItem[]>(initialHonors || []);
     const [noticeList, setNoticeList] = useState<NoticeItem[]>(initialNotices || []);
-    const [newsList, setNewsList] = useState<NoticeItem[]>(initialNews || []);
-    const [publicityList, setPublicityList] = useState<NoticeItem[]>(initialPublicity || []);
     const [trainingList, setTrainingList] = useState<TrainingItem[]>(initialTrainings || []);
     const [localEvents, setLocalEvents] = useState<EventItem[]>(initialEvents || []);
     const initialSortedCadres = sortCadres(initialCadres || []);
@@ -274,24 +266,10 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
             }
         });
 
-        // 3. Fetch notices, news, publicity
-        const newsRequest = Promise.all([
-            axios.get('/api/notice/list', { params: { type: 'notice', size: 5 } }),
-            axios.get('/api/notice/list', { params: { type: 'news', size: 5 } }),
-            axios.get('/api/notice/list', { params: { type: 'publicity', size: 5 } })
-        ]).then(([noticeRes, newsRes, publicityRes]) => {
-            if (noticeRes.data.code === 200 && noticeRes.data.data) {
-                setNoticeList(noticeRes.data.data.records || []);
-            }
-            if (newsRes.data.code === 200 && newsRes.data.data) {
-                setNewsList(newsRes.data.data.records || []);
-            }
-            if (publicityRes.data.code === 200 && publicityRes.data.data) {
-                setPublicityList(publicityRes.data.data.records || []);
-            }
-        }).catch(error => {
-            console.error("校队要闻加载失败", error);
-        });
+        const newsRequest = axios.get('/api/notice/list', { params: { type: 'all', size: 5 } })
+            .then(({ data }) => {
+                if (data.code === 200 && data.data) setNoticeList(data.data.records || []);
+            }).catch(error => console.error("校队公告加载失败", error));
 
         // 4. Fetch trainings and contests
         const eventsRequest = Promise.allSettled([
@@ -479,76 +457,21 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     const scrollTextColor = '#8c8c8c';
     const gearsShadow = 'none';
 
-    const noticeGroups = [
-        { title: '通知', icon: <NotificationOutlined />, color: '#1890ff', list: noticeList, type: 'notice' },
-        { title: '新闻', icon: <FireOutlined />, color: '#ff4d4f', list: newsList, type: 'news' },
-        { title: '公示', icon: <FileTextOutlined />, color: '#52c41a', list: publicityList, type: 'publicity' }
-    ];
-
-    const getNoticeRoute = (type: string, id: number) => {
-        if (type === 'news') return `/news/${id}`;
-        if (type === 'publicity') return `/publicity/${id}`;
-        return `/notice/${id}`;
-    };
-
-    const getNoticeListRoute = (type: string) => {
-        if (type === 'news') return '/news';
-        if (type === 'publicity') return '/publicity';
-        return '/notice';
-    };
-
     const renderEmpty = (text: string) => (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={text} style={{ padding: '20px 0' }} />
     );
 
-    const renderNoticeCard = (item: NoticeItem, color: string, type: string) => (
-        <Link
-            key={item.infoId}
-            href={getNoticeRoute(type, item.infoId)}
-            style={{
-                display: 'block',
-                color: 'inherit',
-                textDecoration: 'none',
-                padding: '14px 0',
-                borderBottom: '1px solid rgba(0,0,0,0.06)',
-                cursor: 'pointer'
-            }}
-        >
-            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                <div style={{
-                    width: 46,
-                    height: 46,
-                    borderRadius: 8,
-                    background: `${color}14`,
-                    color,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0
-                }}>
-                    <span style={{ fontSize: 16, fontWeight: 800, lineHeight: 1 }}>{dayjs(item.createTime).format('DD')}</span>
-                    <span style={{ fontSize: 10, marginTop: 3 }}>{dayjs(item.createTime).format('MM月')}</span>
-                </div>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                    <h3 style={{
-                        fontSize: 15,
-                        fontWeight: 700,
-                        color: '#262626',
-                        margin: '0 0 6px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap'
-                    }}>
-                        {item.title}
-                    </h3>
-                    <span style={{ color: '#8c8c8c', fontSize: 12 }}>
-                        <CalendarOutlined /> {dayjs(item.createTime).format('YYYY-MM-DD')}
-                    </span>
-                </div>
-            </div>
-        </Link>
-    );
+    const renderNoticeCard = (item: NoticeItem) => {
+        const category = noticeCategory(item.type);
+        return (
+            <Link key={item.infoId} href={'/' + category.type + '/' + item.infoId}
+                style={{ display:'flex', alignItems:'center', gap:10, padding:'14px 0', borderBottom:'1px solid #e7eef5', color:'#243d57' }}>
+                <Tag color={category.color} style={{ margin:0 }}>{category.label}</Tag>
+                <strong style={{ flex:1, minWidth:0, overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis' }}>{item.title}</strong>
+                <time style={{ color:'#64748b', fontSize:13 }}>{dayjs(item.createTime).format('YYYY-MM-DD')}</time>
+            </Link>
+        );
+    };
 
     const renderTrainingCard = (item: TrainingItem) => {
         const status = getTrainingStatus(item);
@@ -1174,41 +1097,18 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                     <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 30, borderBottom: '1px solid rgba(0,0,0,0.06)', paddingBottom: 14 }} className="reveal-item showcase-section-heading-row">
                             <div>
-                                <Title level={2} className="showcase-font-title" style={{ fontSize: '32px', fontWeight: 800, margin: 0 }}>校队要闻</Title>
-                                <p style={{ color: '#8c8c8c', margin: '8px 0 0 0', fontSize: 14 }}>实时获取通知、新闻、公示三类主要内容</p>
+                                <Title level={2} className="showcase-font-title" style={{ fontSize: '32px', fontWeight: 800, margin: 0 }}>校队公告</Title>
                             </div>
                             <Link href="/notice">
                                 <Button type="link" icon={<ArrowRightOutlined />} style={{ color: '#1890ff', fontSize: 15, fontWeight: 600 }}>
-                                    全部要闻
+                                    全部公告
                                 </Button>
                             </Link>
                         </div>
 
-                        <Row gutter={[20, 20]} className="reveal-item reveal-delay-1">
-                            {noticeGroups.map((group) => (
-                                <Col xs={24} sm={24} md={8} key={group.type}>
-                                    <Card
-                                        style={{ height: '100%', borderRadius: 12, border: 'none', background: 'rgba(255,255,255,0.72)', backdropFilter: 'blur(8px)', boxShadow: '0 4px 20px rgba(0,0,0,0.025)' }}
-                                        bodyStyle={{ padding: '22px 22px 16px' }}
-                                    >
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 18, fontWeight: 800, color: '#262626' }}>
-                                                <span style={{ color: group.color }}>{group.icon}</span>
-                                                {group.title}
-                                            </div>
-                                            <Link href={getNoticeListRoute(group.type)}>
-                                                <Button type="link" size="small" style={{ paddingInline: 0, color: group.color }}>
-                                                    更多
-                                                </Button>
-                                            </Link>
-                                        </div>
-                                        {group.list.length > 0
-                                            ? group.list.slice(0, 5).map((item) => renderNoticeCard(item, group.color, group.type))
-                                            : renderEmpty(`暂无${group.title}`)}
-                                    </Card>
-                                </Col>
-                            ))}
-                        </Row>
+                        <Card className="reveal-item reveal-delay-1" variant="borderless" style={{ borderRadius:12 }}>
+                            {noticeList.length ? noticeList.slice(0,5).map(renderNoticeCard) : renderEmpty('暂无公告')}
+                        </Card>
                     </div>
                 </section>
 

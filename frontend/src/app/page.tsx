@@ -30,9 +30,7 @@ export default async function Page() {
 
     const bgRes = await fetchApi('/intro/showcase_bg');
     const honorRes = await fetchApi('/intro/honors');
-    const noticeRes = await fetchApi('/notice/list?type=notice&size=5');
-    const newsRes = await fetchApi('/notice/list?type=news&size=5');
-    const publicityRes = await fetchApi('/notice/list?type=publicity&size=5');
+    const noticeRes = await fetchApi('/notice/list?type=all&size=5');
     const trainingRes = await fetchApi('/training/list');
     const eventRes = await fetchApi('/event/list');
     
@@ -67,8 +65,6 @@ export default async function Page() {
     };
 
     const initialNotices = getRecords(noticeRes);
-    const initialNews = getRecords(newsRes);
-    const initialPublicity = getRecords(publicityRes);
     const initialTrainings = getList(trainingRes).slice(0, 4) as unknown as TrainingItem[];
     const initialEvents = getList(eventRes).slice(0, 4) as unknown as EventItem[];
     const bestHonorIds = (process.env.HOME_BEST_HONOR_IDS || '').split(',').map(id => id.trim()).filter(Boolean);
@@ -79,8 +75,6 @@ export default async function Page() {
             initialHonors={initialHonors}
             bestHonorIds={bestHonorIds}
             initialNotices={initialNotices}
-            initialNews={initialNews}
-            initialPublicity={initialPublicity}
             initialTrainings={initialTrainings}
             initialEvents={initialEvents}
             initialCadres={cadres}

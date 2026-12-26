@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS besti_plan_entry (
 -- A berth can be allocated before an official registration is filed.
 ALTER TABLE besti_plan_entry DROP CONSTRAINT IF EXISTS besti_plan_entry_state_check,
   ADD CONSTRAINT besti_plan_entry_state_check CHECK
-    (state IN ('applied','quota','signed','wildcard','star','skip','attended','absent'));
+    (state IN ('applied','quota','signed','wildcard','star','skip','attended','absent','official'));
 -- Read-only names from Nowcoder. A change of roster keeps the same team and
 -- a different lineup number. No applications, points or team roles are created.
 CREATE TABLE IF NOT EXISTS besti_plan_roster (
@@ -105,4 +105,85 @@ ON CONFLICT DO NOTHING;
 INSERT INTO besti_plan_round(season,kind,label)
 VALUES (2026,'regional','CCPCF')
 ON CONFLICT DO NOTHING;
+
+-- Issue the spring schedule once per season. An edited or cancelled week must
+-- never come back on a later migration, registration or team creation.
+CREATE TABLE IF NOT EXISTS besti_plan_vp_season (
+  season smallint PRIMARY KEY
+);
+INSERT INTO besti_plan_vp_season SELECT DISTINCT season FROM besti_plan_round
+  WHERE practice ON CONFLICT DO NOTHING;
+
+CREATE OR REPLACE FUNCTION besti_plan_seed_vp(y integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  first_week date := make_date(y,3,8);
+BEGIN
+  IF y < 2027 THEN RETURN; END IF;
+  INSERT INTO besti_plan_vp_season VALUES(y) ON CONFLICT DO NOTHING;
+  IF NOT FOUND THEN RETURN; END IF;
+  first_week := first_week + ((13 - extract(isodow FROM first_week)::integer) % 7);
+  INSERT INTO besti_plan_round(season,kind,label,starts,practice,sort_order)
+  SELECT y,'invite','训练 '||i,first_week + 7*(i-1),true,i
+  FROM generate_series(1,13) i ON CONFLICT DO NOTHING;
+END $$;
+CREATE OR REPLACE FUNCTION besti_plan_on_season() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM besti_plan_seed_vp(NEW.season);
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS besti_plan_new_round ON besti_plan_round;
+CREATE TRIGGER besti_plan_new_round AFTER INSERT ON besti_plan_round
+  FOR EACH ROW WHEN (NOT NEW.practice) EXECUTE FUNCTION besti_plan_on_season();
+DROP TRIGGER IF EXISTS besti_plan_new_team ON besti_plan_team;
+CREATE TRIGGER besti_plan_new_team AFTER INSERT ON besti_plan_team
+  FOR EACH ROW EXECUTE FUNCTION besti_plan_on_season();
+SELECT besti_plan_seed_vp(season) FROM (
+  SELECT season FROM besti_plan_team UNION SELECT season FROM besti_plan_round WHERE NOT practice
+) s WHERE season>=2027;
+
+-- Only confirmed registrations by this exact team count, inclusive of both
+-- endpoints of a multi-day contest. The view follows cancellations and edits.
+CREATE OR REPLACE VIEW besti_plan_vp_conflict AS
+SELECT v.id AS round_id, e.team_id, string_agg(DISTINCT r.label,'、' ORDER BY r.label) AS contests
+FROM besti_plan_round v
+JOIN besti_plan_round r ON r.season=v.season AND r.kind='invite' AND NOT r.practice
+  AND r.starts<=coalesce(v.ends,v.starts) AND v.starts<=coalesce(r.ends,r.starts)
+JOIN besti_plan_entry e ON e.round_id=r.id AND e.state IN ('signed','star','attended')
+WHERE v.kind='invite' AND v.practice AND e.team_id IS NOT NULL
+GROUP BY v.id,e.team_id;
+
+-- The original worksheet used attendance for competition-only notes.
+-- Keep the original data when a conflict disappears. A manual correction
+-- takes precedence. Standalone historical notes remain explicit records.
+ALTER TABLE besti_plan_entry ADD COLUMN IF NOT EXISTS auto_conflict boolean NOT NULL DEFAULT false;
+UPDATE besti_plan_entry p SET state='official',version=p.version+1,
+  auto_conflict=EXISTS(SELECT 1 FROM besti_plan_vp_conflict c WHERE c.round_id=p.round_id AND c.team_id=p.team_id)
+FROM besti_plan_round v
+WHERE v.id=p.round_id AND v.practice AND v.season=2026 AND v.kind='invite'
+  AND p.state='attended' AND p.version=1 AND p.updated_by IS NULL
+  AND p.image_id IS NULL AND p.image_data IS NULL AND p.ranking IS NULL AND p.practice_name='' AND p.award=''
+  AND p.note IN ('3 / 3 参加比赛','1 / 3 参加比赛','3 / 3 参加校内比赛');
+
+-- Source data stays separate from personal registrations and manual corrections.
+CREATE TABLE IF NOT EXISTS besti_plan_winter_feed (
+  round_id bigint PRIMARY KEY REFERENCES besti_plan_round(id) ON DELETE CASCADE,
+  contest_id bigint NOT NULL UNIQUE,
+  starts_at timestamp NOT NULL,
+  ends_at timestamp NOT NULL CHECK (ends_at>starts_at),
+  published boolean NOT NULL,
+  checked_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS besti_plan_winter_result (
+  round_id bigint NOT NULL REFERENCES besti_plan_winter_feed(round_id) ON DELETE CASCADE,
+  uid bigint NOT NULL,
+  attended boolean NOT NULL,
+  PRIMARY KEY(round_id,uid)
+);
+CREATE OR REPLACE VIEW besti_plan_winter_users AS
+SELECT p.event_id, min(p.user_id) AS user_id, trim(p.contest_account) AS uid
+FROM signup_personal p JOIN event e ON e.event_id=p.event_id
+WHERE p.status='approved' AND e.signup_mode='squad' AND e.type='NOWCODER' AND e.is_team=0
+  AND trim(p.contest_account) ~ '^[1-9][0-9]{0,17}$'
+GROUP BY p.event_id,trim(p.contest_account)
+HAVING count(DISTINCT p.user_id)=1;
 COMMIT;

@@ -1,163 +1,195 @@
 "use client";
 
-import { Card, Empty, Input, List, Skeleton, Tabs, Tag, Typography, Divider } from 'antd';
 import {
-  EyeOutlined,
-  FileTextOutlined,
-  NotificationOutlined,
-  SearchOutlined,
-  SoundOutlined,
-  UserOutlined
-} from '@ant-design/icons';
-import axios from 'axios';
-import dayjs from 'dayjs';
-import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import SiteHeader from '../components/SiteHeader';
-import PageLoader from '../components/PageLoader';
-import Link from 'next/link';
+  Alert,
+  Card,
+  Empty,
+  Input,
+  List,
+  Skeleton,
+  Tag,
+  Typography,
+  Pagination,
+} from "antd";
+import { EyeOutlined, SearchOutlined, UserOutlined } from "@ant-design/icons";
+import axios from "axios";
+import dayjs from "dayjs";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import SiteHeader from "../components/SiteHeader";
+import { noticeCategory } from "@/lib/notice-category";
+import Link from "next/link";
 
-const { Title, Paragraph, Text } = Typography;
+const { Title, Text } = Typography;
 
 interface NoticeItem {
   infoId: number | string;
   title: string;
+  type: string;
   content?: string;
   createTime?: string;
   publisherName?: string;
   viewCount?: number;
 }
 
-const noticeTabs = [
-  { key: 'notice', label: '通知', icon: <NotificationOutlined />, color: '#1677ff' },
-  { key: 'news', label: '新闻', icon: <SoundOutlined />, color: '#13c2c2' },
-  { key: 'publicity', label: '公示', icon: <FileTextOutlined />, color: '#fa8c16' }
-];
+const stripMarkdown = (value?: string) =>
+  (value || "")
+    .replace(/[#*_`>\-[\]()]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
-const stripMarkdown = (value?: string) => (value || '').replace(/[#*_`>\-[\]()]/g, '').replace(/\s+/g, ' ').trim();
+const pageSize = 10;
 
-interface NoticeListClientProps {
-  type: 'notice' | 'news' | 'publicity';
-}
-
-const NoticeListClient = ({ type: defaultType }: NoticeListClientProps) => {
+const NoticeListClient = () => {
   const router = useRouter();
-  const [routeType, setRouteType] = useState<'notice' | 'news' | 'publicity'>(defaultType);
-
-  useEffect(() => {
-    setRouteType(defaultType);
-  }, [defaultType]);
-
-  const [keyword, setKeyword] = useState('');
-  const [debouncedKeyword, setDebouncedKeyword] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [debouncedKeyword, setDebouncedKeyword] = useState("");
   const [list, setList] = useState<NoticeItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedKeyword(keyword), 450);
+    const timer = window.setTimeout(() => {
+      setPage(1);
+      setDebouncedKeyword(keyword.trim());
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [keyword]);
 
   useEffect(() => {
-    const fetchList = async () => {
-      setLoading(true);
-      try {
-        const res = await axios.get<{ code: number; data?: { records?: NoticeItem[] } }>('/api/notice/list', {
-          params: { type: routeType, keyword: debouncedKeyword || undefined }
-        });
-        const getTimestamp = (dateStr?: string) => {
-          if (!dateStr) return 0;
-          const d = new Date(dateStr);
-          return isNaN(d.getTime()) ? 0 : d.getTime();
-        };
-        const records = [...(res.data.data?.records || [])].sort((a, b) => (
-          getTimestamp(b.createTime) - getTimestamp(a.createTime)
-        ));
-        setList(records);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchList().catch(() => setLoading(false));
-  }, [routeType, debouncedKeyword]);
-
-  const active = noticeTabs.find(tab => tab.key === routeType) || noticeTabs[0];
+    const controller = new AbortController();
+    setLoading(true);
+    setFailed(false);
+    axios
+      .get<{ code: number; data?: { records: NoticeItem[]; total: number } }>(
+        "/api/notice/list",
+        {
+          params: {
+            type: "all",
+            current: page,
+            size: pageSize,
+            keyword: debouncedKeyword || undefined,
+          },
+          signal: controller.signal,
+        },
+      )
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        if (data.code !== 200 || !data.data) throw new Error();
+        setList(data.data.records);
+        setTotal(Number(data.data.total));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [page, debouncedKeyword]);
 
   return (
     <>
-      <PageLoader loading={loading} />
       <SiteHeader />
       <main className="content-page-shell">
-        <section className="content-hero notice-hero content-hero-980">
-          <Tag className="bits-pill">NEWSROOM</Tag>
-          <Paragraph style={{ marginTop: 12 }}>通知、新闻、公示集中发布，重要信息不再散落。</Paragraph>
-        </section>
-
-        <Card className="bits-card notice-list-card" variant="borderless" style={{ width: 'min(980px, 100%)', margin: '0 auto' }}>
-          <div style={{ textAlign: 'center', marginBottom: 16 }}>
-            <Tabs
-              centered
-              activeKey={routeType}
-              onChange={(key) => {
-                setRouteType(key as 'notice' | 'news' | 'publicity');
-                router.push(key === 'notice' ? '/notice' : '/' + key);
-              }}
-              items={noticeTabs.map(tab => ({
-                key: tab.key,
-                label: <span>{tab.icon} {tab.label}</span>
-              }))}
-              style={{ marginBottom: 4 }}
-            />
-          </div>
-          <Divider style={{ margin: '0 0 24px 0' }} />
-
-          <div className="notice-toolbar" style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
+        <Card
+          className="bits-card notice-list-card"
+          variant="borderless"
+          style={{ width: "min(980px, 100%)", margin: "0 auto" }}
+        >
+          <div
+            className="notice-toolbar"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 12,
+              marginBottom: 20,
+            }}
+          >
+            <Title level={1} style={{ fontSize: 26, margin: 0 }}>
+              校队公告
+            </Title>
             <Input
               className="bits-input notice-search"
               prefix={<SearchOutlined />}
               allowClear
-              placeholder="搜索标题或关键词"
+              aria-label="搜索公告标题"
+              placeholder="搜索公告标题"
               value={keyword}
-              onChange={event => setKeyword(event.target.value)}
-              onPressEnter={event => setDebouncedKeyword(event.currentTarget.value)}
-              style={{ width: 280 }}
+              onChange={(event) => setKeyword(event.target.value)}
+              style={{ width: 260, maxWidth: "100%" }}
             />
           </div>
-
           <Skeleton loading={loading} active paragraph={{ rows: 8 }}>
-            {list.length === 0 ? (
-              <Empty description="暂无内容" />
+            {failed ? (
+              <Alert type="warning" title="公告加载失败，请稍后重试" />
+            ) : list.length === 0 ? (
+              <Empty
+                description={debouncedKeyword ? "没有匹配的公告" : "暂无公告"}
+              />
             ) : (
               <List
                 className="notice-list"
-                pagination={{ pageSize: 10 }}
                 dataSource={list}
-                renderItem={item => (
-                  <List.Item
-                    key={item.infoId}
-                    className="notice-row"
-                    onClick={() => router.push(routeType === 'notice' ? `/notice/${item.infoId}` : `/${routeType}/${item.infoId}`)}
-                  >
-                    <div className="notice-row-body">
-                      <div className="notice-row-title">
-                        <Tag color={active.color}>{active.label}</Tag>
-                        <Link href={routeType === 'notice' ? `/notice/${item.infoId}` : `/${routeType}/${item.infoId}`} onClick={(e) => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>
-                          <strong>{item.title}</strong>
-                        </Link>
+                renderItem={(item) => {
+                  const active = noticeCategory(item.type);
+                  const href = "/" + active.type + "/" + item.infoId;
+                  return (
+                    <List.Item
+                      key={item.infoId}
+                      className="notice-row"
+                      onClick={() => router.push(href)}
+                    >
+                      <div className="notice-row-body">
+                        <div className="notice-row-title">
+                          <Tag color={active.color}>{active.label}</Tag>
+                          <Link
+                            href={href}
+                            onClick={(e) => e.stopPropagation()}
+                            style={{ color: "inherit", textDecoration: "none" }}
+                          >
+                            <strong>{item.title}</strong>
+                          </Link>
+                        </div>
+                        <p>
+                          {stripMarkdown(item.content).slice(0, 128) ||
+                            "暂无摘要"}
+                        </p>
+                        <div className="notice-meta">
+                          <Text>
+                            <UserOutlined /> {item.publisherName || "校队"}
+                          </Text>
+                          <Text>
+                            {dayjs(item.createTime).isValid()
+                              ? dayjs(item.createTime).format("YYYY-MM-DD")
+                              : "时间未知"}
+                          </Text>
+                          <Text>
+                            <EyeOutlined /> {item.viewCount || 0}
+                          </Text>
+                        </div>
                       </div>
-                      <p>{stripMarkdown(item.content).slice(0, 128) || '暂无摘要'}</p>
-                      <div className="notice-meta">
-                        <Text><UserOutlined /> {item.publisherName || '校队'}</Text>
-                        <Text>{dayjs(item.createTime).isValid() ? dayjs(item.createTime).format('YYYY-MM-DD') : '时间未知'}</Text>
-                        <Text><EyeOutlined /> {item.viewCount || 0}</Text>
-                      </div>
-                    </div>
-                  </List.Item>
-                )}
+                    </List.Item>
+                  );
+                }}
               />
             )}
           </Skeleton>
+          {!failed && total > pageSize && (
+            <Pagination
+              align="center"
+              current={page}
+              total={total}
+              pageSize={pageSize}
+              showSizeChanger={false}
+              onChange={setPage}
+              style={{ marginTop: 20 }}
+            />
+          )}
         </Card>
       </main>
     </>

@@ -2,8 +2,6 @@
 .heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 24px; }
 .heading h1 { margin: 0; font-size: 34px; line-height: 1.3; }
 .heading p { margin: 8px 0 0; color: #52677a; }
-.links { display: flex; flex-wrap: wrap; gap: 12px 20px; }
-.links a { color: #1764bf; font-weight: 500; }
 .recruitment { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 24px; margin-bottom: 24px; border: 1px solid #bed8fb; border-left: 4px solid #2479df; border-radius: 14px; background: #f1f7ff; }
 .noticeMain { min-width: 0; }
 .noticeTitle { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
