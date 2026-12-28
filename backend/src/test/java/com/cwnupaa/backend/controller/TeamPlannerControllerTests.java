@@ -1,6 +1,9 @@
 package com.cwnupaa.backend.controller;
 
 import com.cwnupaa.backend.vo.UserProfileVO;
+import com.cwnupaa.backend.service.SelectionService;
+import com.cwnupaa.backend.service.RatingService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,7 +41,7 @@ class TeamPlannerControllerTests {
 
     @Test void guarded() {
         JdbcTemplate db=mock(JdbcTemplate.class);
-        TeamPlannerController app=new TeamPlannerController(db);
+        TeamPlannerController app=new TeamPlannerController(db,new SelectionService(db,mock(RatingService.class),new ObjectMapper()));
         assertEquals(401, assertThrows(ResponseStatusException.class,
             ()->app.view(new MockHttpServletRequest(),2026)).getStatusCode().value());
         assertEquals(403, assertThrows(ResponseStatusException.class,()->app.view(as(12),2026)).getStatusCode().value());
@@ -57,11 +60,12 @@ class TeamPlannerControllerTests {
         var ds=new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:"+System.getenv("PLANNER_TEST_PORT")+"/postgres","postgres","");
         var tx=new TransactionTemplate(new DataSourceTransactionManager(ds));
         var db=new JdbcTemplate(ds);
-        var app=new TeamPlannerController(db);
+        var app=new TeamPlannerController(db,new SelectionService(db,mock(RatingService.class),new ObjectMapper()));
         var bytes=new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(32,32,BufferedImage.TYPE_INT_RGB),"png",bytes);
         var file=new MockMultipartFile("image","sample.png","image/png",bytes.toByteArray());
         var migration=Files.readString(Path.of("../SQL/migration_besti_team_planner.sql")).replace("BEGIN;","").replace("COMMIT;","");
+        String selection=java.nio.file.Files.readString(java.nio.file.Path.of("../SQL/migration_besti_selection.sql")).replace("BEGIN;","").replace("COMMIT;","");
         tx.executeWithoutResult(transaction->{
             transaction.setRollbackOnly();
             String schema="planner_test_"+UUID.randomUUID().toString().replace("-","");
@@ -80,6 +84,8 @@ class TeamPlannerControllerTests {
                 INSERT INTO signup_personal VALUES (3,2,'approved','12345'),(3,3,'pending','23456');
                 """);
             db.execute(migration);
+            db.execute(selection);
+            db.execute(selection);
             long original=db.queryForObject("SELECT min(id) FROM besti_plan_round WHERE kind='winter'",Long.class);
             db.update("UPDATE besti_plan_round SET season=2026 WHERE kind='winter'");
             db.execute(migration);
@@ -161,7 +167,12 @@ class TeamPlannerControllerTests {
             assertThrows(ResponseStatusException.class,()->app.mark(as(2),new Mark(contest,invite,null,0,"official",null,"","","",false),null));
             int ver=0;
             for(String status:List.of("applied","signed","star","attended","skip","wildcard","signed")) {
-                app.mark(as(2),new Mark(contest,invite,null,ver++,status,null,"","","",false),null);
+                if ("skip".equals(status)) {
+                    int currentVersion=ver;
+                    assertThrows(ResponseStatusException.class,()->app.mark(as(2),
+                        new Mark(contest,invite,null,currentVersion,"skip",null,"","","",false),null));
+                }
+                app.mark(as("skip".equals(status)?1:2),new Mark(contest,invite,null,ver++,status,null,"","","",false),null);
                 var conflicts=vpRows.get();
                 if (Set.of("signed","star","attended").contains(status)) {
                     assertEquals(1,conflicts.size());
@@ -171,6 +182,7 @@ class TeamPlannerControllerTests {
                     assertEquals(true,row.get("automatic"));
                 } else assertTrue(conflicts.isEmpty());
             }
+            assertNotNull(db.queryForObject("SELECT first_invite FROM besti_plan_team WHERE id=?",java.sql.Date.class,invite));
             app.mark(as(2),new Mark(vp,invite,null,0,"skip",null,"","","",false),null);
             assertEquals("skip",((Map<?,?>)vpRows.get().getFirst()).get("state"));
             app.mark(as(2),new Mark(vp,invite,null,1,"attended",null,"","","训练赛",false),null);
@@ -189,7 +201,8 @@ class TeamPlannerControllerTests {
                 var ex=assertThrows(ResponseStatusException.class,()->app.mark(as(2),new Mark(vp,invite,null,0,state,null,"","","",false),null));
                 assertEquals(400,ex.getStatusCode().value());
             }
-            assertThrows(ResponseStatusException.class,()->app.mark(as(2),new Mark(contest,invite,null,0,"quota",null,"","","",false),null));
+            app.mark(as(2),new Mark(contest,invite,null,0,"quota",null,"","","",false),null);
+            app.mark(as(2),new Mark(contest,invite,null,1,"",null,"","","",false),null);
             app.mark(as(2),new Mark(contest,invite,null,0,"wildcard",null,"","","",false),null);
             long regional=(Long)app.team(as(2),new Team(null,0,2026,"regional","测试一队","",2L,3L,null,false,"")).getData();
             assertThrows(ResponseStatusException.class,()->app.mark(as(2),new Mark(finalRound,regional,null,0,"quota",5,"Ag","","",false),null));
@@ -224,6 +237,24 @@ class TeamPlannerControllerTests {
             assertEquals(12,db.queryForObject("SELECT count(*) FROM besti_plan_round WHERE season=2027 AND practice",Integer.class));
             assertEquals(1,db.queryForObject("SELECT count(*) FROM besti_plan_entry WHERE state='attended'",Integer.class));
             assertEquals(1,db.queryForObject("SELECT count(*) FROM signup_personal WHERE status='approved'",Integer.class));
+
+            var station=new Round(null,0,2027,"invite","测试邀请赛",null,null,false,null,true,2);
+            assertThrows(ResponseStatusException.class,()->app.round(as(2),station));
+            long added=(Long)app.round(as(1),station).getData();
+            assertEquals(2,db.queryForObject("SELECT seats FROM besti_plan_round WHERE id=?",Integer.class,added));
+            assertThrows(ResponseStatusException.class,()->app.round(as(1),
+                new Round(null,0,2027,"invite","市赛",null,null,false,null,false,1)));
+            var quota=new Mark(finalRound,regional,null,1,"quota",null,"","","",false,null,false,false,false,
+                "赛事外卡","以组委会确认为准","校队队长");
+            assertThrows(ResponseStatusException.class,()->app.mark(as(2),quota,null));
+            app.mark(as(1),quota,null);
+            assertEquals("校队队长",db.queryForObject("SELECT quota_owner FROM besti_plan_entry WHERE round_id=?",String.class,finalRound));
+            long practice=(Long)app.round(as(1),new Round(null,0,2026,"regional","区域训练",java.time.LocalDate.of(2026,4,15),null,true,null)).getData();
+            var formal=(Long)app.round(as(1),new Round(null,0,2026,"regional","线下赛",java.time.LocalDate.of(2026,4,15),null,false,null)).getData();
+            app.mark(as(2),new Mark(formal,regional,null,0,"signed",null,"","","",false),null);
+            assertEquals(regional,db.queryForObject("SELECT team_id FROM besti_plan_vp_conflict WHERE round_id=?",Long.class,practice));
+            assertEquals(0,db.queryForObject("SELECT count(*) FROM besti_plan_vp_conflict WHERE round_id=? AND team_id=?",Integer.class,vp,regional));
+            assertNotNull(app.view(as(2),2026).getBody().getData());
         });
     }
 }

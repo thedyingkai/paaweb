@@ -2,6 +2,7 @@ package com.cwnupaa.backend.controller;
 
 import com.cwnupaa.backend.common.Result;
 import com.cwnupaa.backend.service.ForumImageService;
+import com.cwnupaa.backend.service.SelectionService;
 import com.cwnupaa.backend.utils.BestiRecordPolicy;
 import com.cwnupaa.backend.utils.SecurityUtils;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,6 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 
 import static org.springframework.http.HttpStatus.*;
@@ -23,7 +25,12 @@ import static org.springframework.http.HttpStatus.*;
 @RequestMapping("/team-space/planner")
 public class TeamPlannerController {
     private final JdbcTemplate db;
-    public TeamPlannerController(JdbcTemplate db) { this.db = db; }
+    private final SelectionService selection;
+
+    public TeamPlannerController(JdbcTemplate db,SelectionService selection) {
+        this.db = db;
+        this.selection = selection;
+    }
 
     static final Set<String> KINDS = Set.of("winter", "summer", "invite", "online", "regional");
     static final Set<String> STATES = Set.of("applied", "quota", "signed", "wildcard", "star", "skip", "attended", "absent", "official");
@@ -33,9 +40,20 @@ public class TeamPlannerController {
     public record Team(Long id, int version, int season, String kind, String name, String english,
                        Long captain, Long first, Long second, boolean recruiting, String note) {}
     public record Round(Long id, int version, int season, String kind, String label,
-                        LocalDate starts, LocalDate ends, boolean practice, Long eventId) {}
+                        LocalDate starts, LocalDate ends, boolean practice, Long eventId, Boolean invitational,Integer seats) {
+        public Round(Long id,int version,int season,String kind,String label,LocalDate starts,LocalDate ends,boolean practice,Long eventId) {
+            this(id,version,season,kind,label,starts,ends,practice,eventId,null,null);
+        }
+    }
     public record Mark(long roundId, Long teamId, Long personalId, int version, String state,
-                       Integer ranking, String award, String note, String practiceName, boolean removeImage) {}
+                       Integer ranking, String award, String note, String practiceName, boolean removeImage,
+                       LocalDateTime trainedAt, boolean verified, boolean substitute, boolean played,
+                       String quotaSource, String quotaConditions, String quotaOwner) {
+        public Mark(long roundId,Long teamId,Long personalId,int version,String state,Integer ranking,String award,
+                    String note,String practiceName,boolean removeImage) {
+            this(roundId,teamId,personalId,version,state,ranking,award,note,practiceName,removeImage,null,false,false,false,null,null,null);
+        }
+    }
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Result<String>> error(ResponseStatusException e) {
@@ -84,7 +102,7 @@ public class TeamPlannerController {
         check(me!=null || admin, FORBIDDEN, "仅限现役校队成员和校队管理员访问");
         return new Access(u.getUserId(),admin || me.captain(), members);
     }
-    static void manager(Access a) { check(a.manager(),FORBIDDEN,"仅校队队长和管理员可管理比赛场次"); }
+    static void manager(Access a) { check(a.manager(),FORBIDDEN,"仅校队队长和管理员可核验或管理比赛场次"); }
     static void editable(Access a, Map<String,Object> t) {
         check(a.manager() || Objects.equals(t.get("captain"), a.id()), FORBIDDEN, "仅本队队长、校队队长或管理员可修改");
     }
@@ -102,7 +120,7 @@ public class TeamPlannerController {
         Access a=access(request);
         scope(season,"winter");
         var rounds=db.queryForList("""
-            SELECT r.id,r.kind,r.label,r.practice,r.event_id,r.version,
+            SELECT r.id,r.kind,r.label,r.practice,r.event_id,r.version,r.invitational,r.seats,
                    to_char(r.starts,'YYYY-MM-DD') AS starts,to_char(r.ends,'YYYY-MM-DD') AS ends,
                    to_char(e.signup_end,'YYYY-MM-DD HH24:MI') AS deadline,
                    f.contest_id, f.published,
@@ -113,19 +131,27 @@ public class TeamPlannerController {
             WHERE r.season=? ORDER BY r.starts NULLS LAST,r.sort_order,r.id
             """,season);
         var teams=db.queryForList("SELECT * FROM besti_plan_team WHERE season=? ORDER BY id",season);
+        LocalDateTime asOf=SelectionService.now();
+        for (var team:teams) {
+            if (Set.of("regional","invite").contains(team.get("kind"))) {
+                team.put("training",selection.training(((Number)team.get("id")).longValue(),SelectionService.lineup(team),asOf));
+            }
+        }
         var marks=db.queryForList("""
             WITH rounds AS (SELECT * FROM besti_plan_round WHERE season=?)
             SELECT p.round_id,p.team_id,p.personal_id,p.state,p.ranking,p.award,p.note,p.practice_name,
-                   p.image_id,p.version,false AS automatic
+                   p.image_id,p.version,false AS automatic,
+                   to_char(p.trained_at,'YYYY-MM-DD"T"HH24:MI') AS trained_at,
+                   p.verified_by IS NOT NULL AS verified,p.substitute,p.played,p.lineup,p.quota_source,p.quota_conditions,p.quota_owner
             FROM besti_plan_entry p JOIN rounds r ON r.id=p.round_id WHERE NOT p.auto_conflict
             UNION ALL
-            SELECT c.round_id,c.team_id,NULL,'official',NULL,'',COALESCE(p.note,c.contests),'',NULL,0,true
+            SELECT c.round_id,c.team_id,NULL,'official',NULL,'',COALESCE(p.note,c.contests),'',NULL,0,true,NULL,false,false,false,NULL,NULL,NULL,NULL
             FROM besti_plan_vp_conflict c JOIN rounds r ON r.id=c.round_id
             LEFT JOIN besti_plan_entry p ON p.round_id=c.round_id AND p.team_id=c.team_id
             WHERE p.id IS NULL OR p.auto_conflict
             UNION ALL
             SELECT w.round_id,NULL,u.user_id,CASE WHEN w.attended THEN 'attended' ELSE 'absent' END,
-                   NULL,'','','',NULL,0,true
+                   NULL,'','','',NULL,0,true,NULL,false,false,false,NULL,NULL,NULL,NULL
             FROM rounds r JOIN besti_plan_winter_result w ON w.round_id=r.id
             JOIN besti_plan_winter_users u ON u.event_id=r.event_id AND u.uid=w.uid::text
             WHERE r.kind='winter' AND NOT EXISTS
@@ -168,6 +194,44 @@ public class TeamPlannerController {
                     """,Integer.class))));
     }
 
+    @GetMapping("/selection")
+    public ResponseEntity<Result<?>> selection(HttpServletRequest request,@RequestParam int season,
+                                               @RequestParam(required=false) Long batch) {
+        access(request);
+        scope(season,"invite");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).varyBy("Cookie")
+            .body(Result.success(selection.board(season,batch)));
+    }
+    public record Batch(int season,String label,LocalDateTime cutoff,LocalDateTime reviewEnd) {}
+    @PostMapping("/selection")
+    @Transactional
+    public Result<?> batch(HttpServletRequest request,@RequestBody Batch b) {
+        Access a=access(request);
+        manager(a);
+        scope(b.season(),"invite");
+        check(b.cutoff()!=null && b.reviewEnd()!=null && b.reviewEnd().isAfter(b.cutoff())
+            && b.reviewEnd().isAfter(SelectionService.now()),BAD_REQUEST,"请填写计分截止时间和之后的复核截止时间");
+        return Result.success(db.queryForObject("""
+            INSERT INTO besti_selection_batch(season,label,cutoff,review_end,created_by) VALUES(?,?,?,?,?) RETURNING id
+            """,Long.class,b.season(),text(b.label(),60,true),b.cutoff(),b.reviewEnd(),a.id()));
+    }
+
+    public record Makeup(int season,long userId,int sessions) {}
+    @PostMapping("/makeup")
+    @Transactional
+    public Result<?> makeup(HttpServletRequest request,@RequestBody Makeup m) {
+        Access a=access(request);
+        manager(a);
+        scope(m.season(),"invite");
+        check(a.members().containsKey(m.userId()) && m.sessions()>=0 && m.sessions()<=4,BAD_REQUEST,"请检查队员及已核验的补训场数");
+        if(m.sessions()==0) db.update("DELETE FROM besti_winter_makeup WHERE season=? AND user_id=?",m.season(),m.userId());
+        else db.update("""
+            INSERT INTO besti_winter_makeup(season,user_id,sessions,approved_by) VALUES(?,?,?,?)
+            ON CONFLICT(season,user_id) DO UPDATE SET sessions=excluded.sessions,approved_by=excluded.approved_by,
+            approved_at=excluded.approved_at
+            """,m.season(),m.userId(),m.sessions(),a.id());
+        return Result.success(m.sessions());
+    }
     private void lockSeason(int year,String kind) {
         db.queryForList("SELECT pg_advisory_xact_lock(?,?)", 761000+year,kind.hashCode());
     }
@@ -202,6 +266,11 @@ public class TeamPlannerController {
                 AND ? IN (captain,first_id,second_id)
                 """,t.season(),t.kind(),t.id()==null?0:t.id(),id).isEmpty(),CONFLICT,"队员已在本赛季该类别的其他队伍，请先调整阵容");
         }
+        if (old!=null && "invite".equals(t.kind()) && !SelectionService.lineup(old).isEmpty()
+                && !a.manager()) {
+            check(ids.size()==3 && ids.containsAll(List.of(old.get("captain"),old.get("first_id"),old.get("second_id"))),
+                FORBIDDEN,"固定阵容调整请报校队确认");
+        }
         String name=text(t.name(),90,true),english=text(t.english(),120,false),note=text(t.note(),240,false);
         boolean open=t.recruiting() && (first.isEmpty() || second.isEmpty());
         if(old==null) return Result.success(db.queryForObject("""
@@ -227,6 +296,8 @@ public class TeamPlannerController {
         lockSeason(year,kind);
         var team=lock("team",id);
         revision(team,version);
+        check(!"invite".equals(kind) || SelectionService.lineup(team).isEmpty() || a.manager(),
+            FORBIDDEN,"固定阵容调整请报校队确认");
         boolean enter="enter".equals(action);
         boolean one;
         if (enter) {
@@ -250,12 +321,14 @@ public class TeamPlannerController {
     public Result<?> round(HttpServletRequest request,@RequestBody Round r) {
         manager(access(request));
         scope(r.season(),r.kind());
+        check(r.seats()==null || ("invite".equals(r.kind()) && !r.practice()
+                && !Boolean.FALSE.equals(r.invitational()) && r.seats()>=0),BAD_REQUEST,"请检查邀请赛可用名额");
         if (r.practice() && r.starts()!=null) {
             LocalDate monday=r.starts().with(java.time.DayOfWeek.MONDAY);
             r=new Round(r.id(),r.version(),r.season(),r.kind(),r.label(),monday,monday.plusDays(6),true,r.eventId());
         }
         check(r.ends()==null || r.starts()!=null && !r.ends().isBefore(r.starts()),BAD_REQUEST,"请检查比赛日期");
-        check(!r.practice() || "invite".equals(r.kind()),BAD_REQUEST,"此类别不支持 VP 场次");
+        check(!r.practice() || Set.of("invite","regional").contains(r.kind()),BAD_REQUEST,"此类别不支持 VP 场次");
         String label=text(r.label(),60,true);
         if ("winter".equals(r.kind())) {
             check((r.starts()==null || r.starts().getYear()==r.season()) &&
@@ -268,10 +341,11 @@ public class TeamPlannerController {
         lockSeason(r.season(),r.kind());
         var old=r.id()==null?null:lock("round",r.id());
         revision(old,r.version());
+        boolean invite=!"invite".equals(r.kind()) || r.practice() || !Boolean.FALSE.equals(r.invitational());
         if(old==null) return Result.success(db.queryForObject("""
-            INSERT INTO besti_plan_round(season,kind,label,starts,ends,practice,event_id)
-            VALUES(?,?,?,?,?,?,?) RETURNING id
-            """,Long.class,r.season(),r.kind(),label,r.starts(),r.ends(),r.practice(),r.eventId()));
+            INSERT INTO besti_plan_round(season,kind,label,starts,ends,practice,event_id,invitational,seats)
+            VALUES(?,?,?,?,?,?,?,?,?) RETURNING id
+            """,Long.class,r.season(),r.kind(),label,r.starts(),r.ends(),r.practice(),r.eventId(),invite,r.seats()));
         check(r.kind().equals(old.get("kind")) && r.season()==((Number)old.get("season")).intValue(),BAD_REQUEST,"不能更改赛季或类别");
         if ("winter".equals(r.kind()) && Boolean.TRUE.equals(db.queryForObject(
                 "SELECT EXISTS(SELECT 1 FROM besti_plan_winter_feed WHERE round_id=?)",Boolean.class,r.id()))) {
@@ -281,8 +355,12 @@ public class TeamPlannerController {
         }
         if (!Objects.equals(old.get("event_id"),r.eventId()) || !Objects.equals(old.get("practice"),r.practice()))
             empty("round",r.id());
-        db.update("UPDATE besti_plan_round SET label=?,starts=?,ends=?,practice=?,event_id=?,version=version+1 WHERE id=?",
-            label,r.starts(),r.ends(),r.practice(),r.eventId(),r.id());
+        if (!Objects.equals(invite,old.get("invitational")) || !Objects.equals(r.starts(),
+                old.get("starts")==null?null:((java.sql.Date)old.get("starts")).toLocalDate()))
+            check(db.queryForList("SELECT 1 FROM besti_plan_entry WHERE round_id=? AND (played OR verified_by IS NOT NULL) LIMIT 1",
+                r.id()).isEmpty(),CONFLICT,"已有出赛或核验记录，不能更改比赛日期或性质");
+        db.update("UPDATE besti_plan_round SET label=?,starts=?,ends=?,practice=?,event_id=?,invitational=?,seats=?,version=version+1 WHERE id=?",
+            label,r.starts(),r.ends(),r.practice(),r.eventId(),invite,r.seats(),r.id());
         return Result.success(r.id());
     }
     private void empty(String type,long id) {
@@ -295,7 +373,12 @@ public class TeamPlannerController {
         Access a=access(request);
         String type="teams".equals(table)?"team":"round";
         var row=lock(type,id);
-        if ("team".equals(type)) editable(a,row); else manager(a);
+        if ("team".equals(type)) {
+            editable(a,row);
+            check(row.get("first_invite")==null,CONFLICT,"已实际出赛的队伍保留原队号");
+            check(!"invite".equals(row.get("kind")) || SelectionService.lineup(row).isEmpty() || a.manager(),
+                FORBIDDEN,"固定阵容调整请报校队确认");
+        } else manager(a);
         revision(row,version);
         empty(type,id);
         db.update("DELETE FROM besti_plan_"+type+" WHERE id=?",id);
@@ -315,6 +398,16 @@ public class TeamPlannerController {
         check(clear || STATES.contains(state),BAD_REQUEST,"登记状态无效");
         check(AWARDS.contains(award) && (m.ranking()==null || m.ranking()>0),BAD_REQUEST,"请检查名次和奖牌");
         check(vp || practice.isEmpty(),BAD_REQUEST,"仅 VP 可填写训练赛名称");
+        Map<String,Object> team=null;
+        boolean stage=Set.of("invite","regional").contains(r.get("kind"));
+        boolean played=stage && !vp && ("attended".equals(state) ||
+            ("star".equals(state) && (m.played() || m.ranking()!=null)));
+        LocalDate starts=r.get("starts")==null?null:((java.sql.Date)r.get("starts")).toLocalDate();
+        LocalDate ends=r.get("ends")==null?starts:((java.sql.Date)r.get("ends")).toLocalDate();
+        if (played) check(starts!=null && !starts.isAfter(BestiRecordPolicy.today()),BAD_REQUEST,"实际出赛需要已开始的正式比赛");
+        boolean editQuota=m.quotaSource()!=null || m.quotaOwner()!=null || m.quotaConditions()!=null;
+        if (m.verified() || m.substitute() || editQuota) manager(a);
+        if (editQuota) check(!vp && "regional".equals(r.get("kind")),BAD_REQUEST,"仅区域赛可填写名额信息");
         if(winter) {
             manager(a);
             check(m.teamId()==null && m.personalId()!=null,BAD_REQUEST,"请选择个人");
@@ -326,6 +419,7 @@ public class TeamPlannerController {
         } else {
             check(m.teamId()!=null && m.personalId()==null,BAD_REQUEST,"请选择队伍");
             var t=lock("team",m.teamId());
+            team=t;
             editable(a,t);
             check(r.get("season").equals(t.get("season")) && r.get("kind").equals(t.get("kind")),BAD_REQUEST,"队伍与场次不匹配");
             if (vp) {
@@ -333,17 +427,40 @@ public class TeamPlannerController {
                     BAD_REQUEST,"VP 训练只可选择已参加、未参加或有正式比赛");
             } else {
                 check(!Set.of("absent","official").contains(state),BAD_REQUEST,"请选择队伍参赛状态");
-                check(!"quota".equals(state) || "regional".equals(r.get("kind")),BAD_REQUEST,"仅区域赛和总决赛可登记已有名额");
+                check(!"quota".equals(state) || stage,BAD_REQUEST,"仅邀请赛、区域赛和总决赛可登记已有名额");
             }
             check(clear || Set.of("signed","star","attended").contains(state) || m.ranking()==null && award.isEmpty(),
                 BAD_REQUEST,"未参赛时不能登记名次和奖牌");
         }
         var rows=db.queryForList("""
-            SELECT id,version,auto_conflict FROM besti_plan_entry WHERE round_id=? AND (team_id=? OR personal_id=?) FOR UPDATE
+            SELECT id,version,auto_conflict,verified_by,played,substitute,image_id,lineup,quota_source FROM besti_plan_entry WHERE round_id=? AND (team_id=? OR personal_id=?) FOR UPDATE
             """,m.roundId(),m.teamId(),m.personalId());
         var old=rows.isEmpty()?null:rows.getFirst();
         boolean linked=old!=null && Boolean.TRUE.equals(old.get("auto_conflict"));
         revision(linked?null:old,m.version());
+        if (old!=null && (old.get("verified_by")!=null || Boolean.TRUE.equals(old.get("substitute")) || old.get("quota_source")!=null))
+            manager(a);
+        if (old!=null && Boolean.TRUE.equals(old.get("played")) && !played) manager(a);
+        String lineup=team==null?"":SelectionService.lineup(team);
+        boolean attended=vp && "attended".equals(state);
+        if (attended && m.trainedAt()!=null) {
+            var date=m.trainedAt().toLocalDate();
+            check(!m.trainedAt().isAfter(SelectionService.now()) && (starts==null ||
+                !date.isBefore(starts) && !date.isAfter(ends)),BAD_REQUEST,"请填写本训练周内已完成的时间");
+        }
+        if (m.verified()) {
+            check(attended && !lineup.isEmpty() && !practice.isBlank() && m.trainedAt()!=null,
+                BAD_REQUEST,"有效 VP 需要完整三人阵容、训练时间和赛题来源");
+            check((file!=null && !file.isEmpty()) || (old!=null && old.get("image_id")!=null && !m.removeImage()),
+                BAD_REQUEST,"请先上传完赛凭证");
+            check(old==null || old.get("lineup")==null || lineup.equals(old.get("lineup")),
+                CONFLICT,"参训阵容已变化，请重新登记核验");
+        }
+        if (m.substitute()) {
+            check(played && !lineup.isEmpty() && !ends.isAfter(BestiRecordPolicy.today())
+                && Boolean.TRUE.equals(r.get("invitational")),BAD_REQUEST,"仅可审批本阶段相同阵容已完赛的正式比赛");
+            check(old==null || old.get("lineup")==null || lineup.equals(old.get("lineup")),CONFLICT,"出赛阵容不一致");
+        }
         if (clear) {
             if (old!=null && !linked) db.update("DELETE FROM besti_plan_entry WHERE id=?",old.get("id"));
             return Result.success(0);
@@ -366,6 +483,27 @@ public class TeamPlannerController {
                 UUID.randomUUID(),image.mediaType(),image.bytes(),id);
         } else if(m.removeImage()) {
             db.update("UPDATE besti_plan_entry SET image_id=NULL,media_type=NULL,image_data=NULL WHERE id=?",id);
+        }
+        if (editQuota) {
+            String source=text(m.quotaSource(),90,false);
+            String owner=text(m.quotaOwner(),90,false);
+            String conditions=text(m.quotaConditions(),240,false);
+            check(source.isEmpty() && owner.isEmpty() && conditions.isEmpty()
+                || !source.isEmpty() && !owner.isEmpty() && Set.of("quota","signed","attended","star").contains(state),
+                BAD_REQUEST,"请核对名额来源、分配权归属和参赛状态");
+            db.update("""
+                UPDATE besti_plan_entry SET quota_source=nullif(?,''),quota_owner=nullif(?,''),quota_conditions=nullif(?,'')
+                WHERE id=?
+                """,source,owner,conditions,id);
+        }
+        if (stage) {
+            db.update("""
+                UPDATE besti_plan_entry SET trained_at=?,lineup=?,verified_by=?,
+                    verified_at=CASE WHEN ? THEN now() END,played=?,substitute=? WHERE id=?
+                """,attended?m.trainedAt():null,(attended||played)?lineup:null,
+                m.verified()?a.id():null,m.verified(),played,m.substitute(),id);
+            if (played && "invite".equals(r.get("kind")) && Boolean.TRUE.equals(r.get("invitational")))
+                db.update("UPDATE besti_plan_team SET first_invite=least(first_invite,?) WHERE id=?",starts,m.teamId());
         }
         return Result.success(id);
     }

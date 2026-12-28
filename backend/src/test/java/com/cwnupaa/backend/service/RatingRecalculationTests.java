@@ -38,7 +38,10 @@ class RatingRecalculationTests {
         var level=new CertificateLevel();level.setLevelId(1L);level.setLevelType("国家级");level.setRankType("二等奖");level.setBaseRating(700);
         when(get(CertificateLevelMapper.class,"certificateLevelMapper").selectList(null)).thenReturn(List.of(level));
         when(get(TermMapper.class,"termMapper").selectList(any())).thenAnswer(x->{var result=new ArrayList<>(terms);Collections.reverse(result);return result;});
-        when(get(OjPracticeRecordMapper.class,"ojPracticeRecordMapper").selectAllUserDailyStatsAfter(any(),any())).thenAnswer(inv->{LocalDateTime from=inv.getArgument(0),to=inv.getArgument(1);return practice.stream().filter(r->{var d=LocalDate.parse(r.get("date_str").toString()).atStartOfDay();return d.isAfter(from)&&!d.isAfter(to);}).toList();});
+        when(get(OjPracticeRecordMapper.class,"ojPracticeRecordMapper").selectPersonalSolves(any())).thenAnswer(inv->{
+            LocalDateTime to=inv.getArgument(0);
+            return practice.stream().filter(r->!LocalDate.parse(r.get("date_str").toString()).atStartOfDay().isAfter(to)).toList();
+        });
         var compositions=get(RatingCompositionMapper.class,"ratingCompositionMapper");
         when(compositions.selectList(null)).thenAnswer(x->new ArrayList<>(saved.values()));
         when(compositions.insert(any(RatingComposition.class))).thenAnswer(x->{RatingComposition r=x.getArgument(0);saved.put(r.getUserId(),r);return 1;});
@@ -54,27 +57,36 @@ class RatingRecalculationTests {
     @Test void noTermsCalculatesAwardsAndPracticeWithoutCreatingFakeTermsAndIsIdempotent() {
         awards(award(date,700),award(date,700));practice(date);
         service.refreshAllRatings();service.refreshAllRatings();
-        assertThat(saved.get(2L).getRatingAll()).isEqualTo(710);
+        assertThat(saved.get(2L).getRatingAll()).isEqualTo(760);
         assertThat(saved.get(2L).getRatingCertificate()).isEqualTo(700);
-        assertThat(saved.get(2L).getRatingPractice()).isEqualTo(10);
+        assertThat(saved.get(2L).getRatingPractice()).isEqualTo(60);
         assertThat(snapshots).isEmpty();
         verify(get(TermMapper.class,"termMapper"),never()).insert(any(Term.class));
     }
     @Test void revokedAwardsAreRemovedOnRecalculationAndFutureAwardsAreNotCredited() {
         awards(award(date,700),award(LocalDate.now().plusDays(1),999));practice(date);
-        service.refreshAllRatings();assertThat(saved.get(2L).getRatingAll()).isEqualTo(710);
-        awards();service.refreshAllRatings();assertThat(saved.get(2L).getRatingAll()).isEqualTo(10);
+        service.refreshAllRatings();assertThat(saved.get(2L).getRatingAll()).isEqualTo(760);
+        awards();service.refreshAllRatings();assertThat(saved.get(2L).getRatingAll()).isEqualTo(60);
     }
-    @Test void configuredTermsPreserveDecayAndDoNotRepeatAwardsAcrossTerms() {
+    @Test void configuredTermsAccumulateWithoutDecayAndDoNotRepeatAwardsAcrossTerms() {
         int year=LocalDate.now().getYear()-1;
         terms.add(term(1,LocalDate.of(year,1,1),LocalDate.of(year,6,30)));
         terms.add(term(2,LocalDate.of(year,7,1),LocalDate.of(year,12,31)));
         var first=LocalDate.of(year,3,1);var second=LocalDate.of(year,8,1);
         awards(award(first,700),award(second,400));practice(first);
         service.refreshAllRatings();
-        assertThat(snapshots.get(1L).getRatingAll()).isEqualTo(710);
-        assertThat(snapshots.get(2L).getRatingCertificate()).isEqualTo(540);
-        assertThat(saved.get(2L).getRatingAll()).isEqualTo(542);
+        assertThat(snapshots.get(1L).getRatingAll()).isEqualTo(760);
+        assertThat(snapshots.get(2L).getRatingCertificate()).isEqualTo(1100);
+        assertThat(saved.get(2L).getRatingAll()).isEqualTo(1160);
+    }
+    @Test void noTrainingOrConsolationAndSingleRounding() {
+        assertThat(RatingService.practicePoints(0)).isZero();
+        assertThat(RatingService.practicePoints(2)).isEqualTo(28);
+        assertThat(RatingService.practicePoints(7)).isEqualTo(53);
+        assertThat(MemberAwardRatingService.excluded("牛客暑假多校第1场")).isTrue();
+        assertThat(MemberAwardRatingService.excluded("2027 牛客寒假算法基础集训营")).isTrue();
+        assertThat(MemberAwardRatingService.excluded("优胜奖")).isTrue();
+        assertThat(MemberAwardRatingService.excluded("CCPC 全国赛（分站赛）")).isFalse();
     }
     @Test void matchingVerifiedCertificateAndHistoricalAwardReceiveOneAwardScore() {
         var cert=new CertificateVerify();cert.setCertificateVerifyId(4L);cert.setUserId(2L);cert.setLevelId(1L);cert.setStatus("approved");cert.setEventName("测试区域赛");cert.setTime(date);

@@ -83,23 +83,29 @@ export default function CommunityClient() {
       .catch((e) => setAccessError(teamError(e)))
       .finally(() => setLoading(false));
   }, []);
+  const topicRequest = useRef(0);
   const load = useCallback(async () => {
     if (!me) return;
+    const key = ++topicRequest.current;
     setLoading(true);
     try {
       const r = await teamApi<{ items: Topic[]; total: number }>(
         `/topics?page=${page}&category=${encodeURIComponent(category)}&keyword=${encodeURIComponent(keyword)}`,
       );
+      if (key !== topicRequest.current) return;
       setTopics(r.items);
       setTotal(r.total);
     } catch (e) {
-      message.error(teamError(e));
+      if (key === topicRequest.current) message.error(teamError(e));
     } finally {
-      setLoading(false);
+      if (key === topicRequest.current) setLoading(false);
     }
   }, [me, page, category, keyword]);
   useEffect(() => {
-    void load();
+    // Cancel a superseded topic request before dispatch when filters change together.
+    let active = true;
+    queueMicrotask(() => { if (active) void load(); });
+    return () => { active = false; };
   }, [load]);
   const selected = useRef<number | null>(null);
   const request = useRef(0);
@@ -241,6 +247,12 @@ export default function CommunityClient() {
             <Spin />
           ) : (
             <Card>
+              {me.teamMember && (
+                <a href="/api/team-space/reimbursement.pdf" target="_blank" rel="noreferrer"
+                  className={styles.internalFile}>
+                  外出参赛及费用报销实施细则（征求意见稿）<span>PDF ↗</span>
+                </a>
+              )}
               <div className={styles.filters}>
                 <Select
                   aria-label="讨论板块"

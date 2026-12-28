@@ -40,6 +40,40 @@ public interface OjPracticeRecordMapper extends BaseMapper<OjPracticeRecord> {
     @Select("SELECT user_id, TO_CHAR(ac_time, 'YYYY-MM-DD') as date_str, COUNT(DISTINCT (source_id,problem_id)) as solved_count " + "FROM oj_effective_practice_record " + "WHERE ac_time > #{minTime} AND ac_time <= #{maxTime} " + "GROUP BY user_id, TO_CHAR(ac_time, 'YYYY-MM-DD')")
     List<Map<String, Object>> selectAllUserDailyStatsAfter(@Param("minTime") LocalDateTime minTime,@Param("maxTime") LocalDateTime maxTime);
 
+    // Preserve the shared tracker view for analytics. Only a bound owner's
+    // passes may create a point. A mirror can supply metadata, never a solve.
+    @Select("""
+        WITH own AS (
+          SELECT r.user_id, r.ac_time, r.problem_name, r.problem_tag, r.problem_difficulty,
+            CASE WHEN r.source_id=7 THEN 6
+                 WHEN r.source_id=4 AND upper(r.problem_id) ~ '^CF[0-9]+[A-Z][0-9]*$' THEN 1
+                 WHEN r.source_id=4 AND upper(r.problem_id) LIKE 'AT!_%' ESCAPE '!' THEN 2
+                 ELSE r.source_id END AS platform,
+            CASE WHEN r.source_id=4 AND upper(r.problem_id) LIKE 'AT!_%' ESCAPE '!'
+                 THEN lower(substr(r.problem_id,4))
+                 WHEN r.source_id IN (1,2,4) THEN lower(trim(r.problem_id))
+                 ELSE trim(r.problem_id) END AS pid,
+            r.source_id
+          FROM oj_practice_record r JOIN oj_user_account a ON a.user_id=r.user_id
+          WHERE r.ac_time<=#{cutoff} AND trim(r.problem_id)<>''
+            AND nullif(trim(CASE r.source_id
+              WHEN 1 THEN a.codeforces_id WHEN 2 THEN a.atcoder_id WHEN 3 THEN a.newcoder_id
+              WHEN 4 THEN a.luogu_id WHEN 5 THEN a.cwnuoj_id WHEN 6 THEN a.qoj_id WHEN 7 THEN a.ucup_id
+            END),'') IS NOT NULL
+        ), qualified AS (
+          SELECT user_id,platform,pid,
+            max(CASE WHEN (source_id=4 AND problem_difficulty='800')
+              OR coalesce(problem_difficulty,'') IN ('入门','基础语法','语法基础')
+              OR coalesce(problem_tag,'') ~* '(^|[,，; ])(入门|基础语法|语法基础|beginner|basic syntax)([,，; ]|$)'
+              OR coalesce(problem_name,'') ~* '^[[:space:]]*((【|[[])(入门|基础语法|语法基础)(】|[]])|(A[[:space:]]*[+][[:space:]]*B([[:space:]]*Problem)?|Hello,?[[:space:]]*World[!！]?)[[:space:]]*$)'
+              THEN 1 ELSE 0 END) OVER (PARTITION BY platform,pid) AS introductory
+          FROM own
+        )
+        SELECT user_id,count(DISTINCT (platform,pid)) AS solved_count
+        FROM qualified WHERE introductory=0 GROUP BY user_id
+        """)
+    List<Map<String,Object>> selectPersonalSolves(@Param("cutoff") LocalDateTime cutoff);
+
     @Select("SELECT count(1) FROM oj_effective_practice_record opr LEFT JOIN users u ON opr.user_id = u.user_id WHERE u.is_enrolled_stu = 1")
     Long countSolvedByEnrolledUsers();
 }

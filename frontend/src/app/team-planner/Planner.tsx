@@ -32,6 +32,7 @@ import SiteHeader from "../components/SiteHeader";
 import { teamApi, teamError } from "@/lib/besti";
 import { SeasonLineups, useSeasonArchive } from "./SeasonArchive";
 import { CampList, campRosters, type RosterSeat } from "./CampList";
+import SelectionPanel from "./SelectionPanel";
 import "./planner.css";
 
 const categories = {
@@ -58,6 +59,7 @@ type Team = {
   note: string;
   recruiting: boolean;
   series_rank?: number | null;
+  training?: {sessions: number; pending: number; played: number; offsets: number};
 };
 type Round = {
   id: number;
@@ -67,6 +69,8 @@ type Round = {
   starts: string | null;
   ends: string | null;
   practice: boolean;
+  invitational: boolean;
+  seats: number | null;
   event_id: number | null;
   deadline: string | null;
   contest_id: number | null;
@@ -84,6 +88,14 @@ type Mark = {
   award: string;
   note: string;
   practice_name: string;
+  trained_at?: string;
+  verified: boolean;
+  substitute: boolean;
+  played: boolean;
+  quota_source: string | null;
+  quota_owner: string | null;
+  quota_conditions: string | null;
+  lineup?: string;
   image_id: string | null;
   version: number;
 };
@@ -163,6 +175,9 @@ const statusText = (mark: Mark, vp: boolean) =>
     mark.ranking ? "第 " + mark.ranking + " 名" : "",
     medals[mark.award],
     mark.note,
+    mark.quota_source && "名额来源 " + mark.quota_source,
+    mark.quota_owner && "分配权归属 " + mark.quota_owner,
+    mark.quota_conditions,
     mark.automatic ? (vp ? "来自赛事报名" : "来自牛客总榜") : "",
   ]
     .filter(Boolean)
@@ -208,6 +223,12 @@ function RegistrationCell({
                 {row.ranking && " #" + row.ranking}
               </small>
             )}
+            {vp && row.state === "attended" && (
+              <small>{row.verified ? "已核验" : "待核验"}</small>
+            )}
+            {!vp && row.substitute && <small>已批准折抵 VP</small>}
+            {!vp && row.state === "star" && row.played && <small>已出赛</small>}
+            {row.quota_source && <small>{row.quota_source} · {row.quota_owner}</small>}
             {row.note && <small>{row.note}</small>}
           </>
         ) : (
@@ -237,6 +258,7 @@ export default function Planner() {
   const [kind, setKind] = useState<Kind>("winter");
   const [season, setSeason] = useState(2026);
   const [vp, setVp] = useState(false);
+  const [selection, setSelection] = useState(false);
   const [includePast, setIncludePast] = useState(false);
   const [mine, setMine] = useState(false);
   const [keyword, setKeyword] = useState("");
@@ -244,14 +266,14 @@ export default function Planner() {
   const [saving, setSaving] = useState(false);
   const [api, holder] = message.useMessage();
   const firstLoad = useRef(true);
-  const generation = useRef(0);
+  const generation = useRef({seq: 0});
   const scroller = useRef<HTMLDivElement>(null);
   const refresh = useCallback(async () => {
-    const key = ++generation.current;
+    const key = ++generation.current.seq;
     setLoading(true);
     try {
       const b = await teamApi<Board>("/planner?season=" + season);
-      if (key === generation.current) {
+      if (key === generation.current.seq) {
         const latest = b.seasons[0];
         if (latest && season > latest) {
           const url = new URL(window.location.href);
@@ -268,13 +290,16 @@ export default function Planner() {
             Number(params.get("season")) <= 2100;
           const selected = params.get("tab") as Kind;
           const hasTab = Object.hasOwn(categories, selected);
+          if (hasTab) setKind(selected);
+          setVp((selected === "invite" || selected === "regional") && params.get("view") === "vp");
+          setSelection(selected === "invite" && params.get("view") === "selection");
           const next = b.schedule.upcoming.find(
             (r) =>
               (!hasSeason || r.season === season) &&
               (!hasTab || r.kind === selected),
           );
           const initial = hasSeason
-            ? season
+            ? Number(params.get("season"))
             : (next?.season ??
               b.schedule.upcoming[0]?.season ??
               b.seasons[0] ??
@@ -290,32 +315,27 @@ export default function Planner() {
         setError("");
       }
     } catch (e) {
-      if (key === generation.current) {
+      if (key === generation.current.seq) {
         setError(teamError(e));
         setBoard(undefined);
         setDialog(undefined);
       }
     } finally {
-      if (key === generation.current) setLoading(false);
+      if (key === generation.current.seq) setLoading(false);
     }
   }, [season]);
   useEffect(() => {
-    const query = new URLSearchParams(window.location.search);
-    const selected = query.get("tab") as Kind;
-    if (Object.hasOwn(categories, selected)) setKind(selected);
-    setVp(selected === "invite" && query.get("view") === "vp");
-    const y = Number(query.get("season"));
-    if (Number.isInteger(y) && y >= 2000 && y <= 2100) setSeason(y);
-  }, []);
-  useEffect(() => {
+    const requests = generation.current;
     let previous = readStoredUser()?.userId;
-    void refresh();
+    // A season switch, auth event or unmount can supersede this initial read.
+    const initial = requests.seq;
+    queueMicrotask(() => { if (requests.seq === initial) void refresh(); });
     const reset = () => {
       const userId = readStoredUser()?.userId;
       // A 401 also fires this event. Never fetch again on logout.
       if (!userId) {
         previous = undefined;
-        generation.current++;
+        requests.seq++;
         setBoard(undefined);
         setDialog(undefined);
         setLoading(false);
@@ -336,14 +356,14 @@ export default function Planner() {
     window.addEventListener("storage", onStorage);
     window.addEventListener("auth-state-change", reset);
     return () => {
-      generation.current++;
+      requests.seq++;
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("auth-state-change", reset);
     };
   }, [refresh]);
-  function navigate(k: Kind, y: number, practice = false) {
+  function navigate(k: Kind, y: number, practice = false, scores = false) {
     if (y !== season) {
-      generation.current++;
+      generation.current.seq++;
       setDialog(undefined);
       setLoading(true);
       setSeason(y);
@@ -351,6 +371,7 @@ export default function Planner() {
     scroller.current?.scrollTo(0, 0);
     setKind(k);
     setVp(practice);
+    setSelection(scores);
     if (k !== kind || y !== season) {
       setIncludePast(false);
       setKeyword("");
@@ -359,7 +380,7 @@ export default function Planner() {
     window.history.replaceState(
       null,
       "",
-      "/team-planner?season=" + y + "&tab=" + k + (practice ? "&view=vp" : ""),
+      "/team-planner?season=" + y + "&tab=" + k + (scores ? "&view=selection" : practice ? "&view=vp" : ""),
     );
   }
   async function save(path: string, data?: unknown, method = "POST") {
@@ -383,7 +404,8 @@ export default function Planner() {
   const previousTeams = archive.rows.filter((t) => t.year === season);
   const summer = kind === "summer";
   const all = b?.rounds.filter((r) => r.kind === kind) || [];
-  const hasPractice = kind === "invite" && all.some((r) => r.practice);
+  const hasPractice = kind === "invite" || kind === "regional";
+  const showScores = kind === "invite" && selection;
   const showPractice = hasPractice && vp;
   const entriesForKind =
     b?.schedule.roster.filter((r) => r.kind === kind) ?? [];
@@ -398,7 +420,7 @@ export default function Planner() {
   const pendingIds = new Set(pending.map((r) => r.id));
   const defaultRounds = all.filter((r) => r.practice === showPractice);
   const hasFinished =
-    kind === "regional" &&
+    kind === "regional" && !showPractice &&
     pendingIds.size > 0 &&
     defaultRounds.some((r) => !pendingIds.has(r.id));
   const rounds =
@@ -461,7 +483,7 @@ export default function Planner() {
   function changeSeason(y: number) {
     const next = b?.schedule.upcoming.find((r) => r.season === y);
     const target =
-      !vp &&
+      !vp && !selection &&
       next &&
       y > season &&
       !b?.schedule.upcoming.some((r) => r.season === y && r.kind === kind) &&
@@ -469,7 +491,7 @@ export default function Planner() {
       next.kind === "winter"
         ? "winter"
         : kind;
-    navigate(target, y, vp && target === "invite" && !!b?.seasons.includes(y));
+    navigate(target, y, vp && (target === "invite" || target === "regional"), selection && target === "invite");
   }
   const showNote =
     !winter && !showPractice && shownTeams.some((t) => t.note?.trim());
@@ -647,7 +669,7 @@ export default function Planner() {
                 >
                   只看我的
                 </Checkbox>
-                {manager && (
+                {manager && !showScores && (
                   <Button
                     icon={<CalendarOutlined />}
                     onClick={() =>
@@ -657,7 +679,7 @@ export default function Planner() {
                     添加场次
                   </Button>
                 )}
-                {!winter && (manager || (eligible && !assigned)) && (
+                {!winter && !showScores && (manager || (eligible && !assigned)) && (
                   <Button
                     type="primary"
                     icon={<PlusOutlined />}
@@ -780,29 +802,42 @@ export default function Planner() {
                       <div className="tp-switch">
                         <button
                           type="button"
-                          aria-pressed={!showPractice}
-                          onClick={() => navigate("invite", season, false)}
+                          aria-pressed={!showPractice && !showScores}
+                          onClick={() => navigate(kind, season, false)}
                         >
                           赛事报名
                         </button>
                         <button
                           type="button"
                           aria-pressed={showPractice}
-                          onClick={() => navigate("invite", season, true)}
+                          onClick={() => navigate(kind, season, true)}
                         >
                           VP 训练
                         </button>
+                        {kind === "invite" && (
+                          <button type="button" aria-pressed={showScores}
+                            onClick={() => navigate("invite", season, false, true)}>
+                            选站积分
+                          </button>
+                        )}
                       </div>
                     )}
                     <span>
-                      {showPractice
-                        ? "每周一至周日自选时间训练。当周有正式比赛会自动标记，完成 VP 后可登记为「已参加」。"
+                      {showScores ? null : showPractice
+                        ? "每周自选时间全员合练。每阶段首站前至少 3 场，每增一站再加 1 场。同一套题只算一次。"
                         : rankedSeries
                           ? "各场仅列牛客总榜记录的名次，赛后 VP 见多校备注。"
-                          : "每类比赛每人限一队，每队最多三人。队长点击场次登记进度和临时换人，正式报名请按主办方要求办理。"}
+                          : kind === "invite"
+                            ? "每人限一队。寒假实到至少 4 场或经批准补齐。正式出赛后请登记「已参加」。"
+                            : kind === "regional"
+                              ? "区域赛按一队、二队、三队依次选站。名额分配权不改变顺位。"
+                              : "每类比赛每人限一队，每队最多三人。正式报名请按主办方要求办理。"}
                     </span>
                   </div>
                 )}
+                {showScores ? (
+                  <SelectionPanel key={season + "-" + b.me} {...{season,manager,query,mine,me:b.me}} refreshToken={b} />
+                ) : (
                 <div
                   className="tp-scroll"
                   tabIndex={0}
@@ -862,6 +897,7 @@ export default function Planner() {
                                   {dateText(r)}
                                 </small>
                               </button>
+                              {r.seats != null && <small>{r.seats} 个名额</small>}
                               {r.contest_id && (
                                 <a
                                   className="tp-time"
@@ -989,6 +1025,12 @@ export default function Planner() {
                                         .filter(Boolean)
                                         .join(" · ")}
                                     </small>
+                                    {showPractice && t.training && (
+                                      <small className="tp-vp-progress">
+                                        已核 {t.training.sessions} 场{t.training.offsets > 0 && " · 折抵 " + t.training.offsets + " 场"}
+                                        <br />下一站累计需 {3+t.training.played} 场
+                                      </small>
+                                    )}
                                     <div className="tp-actions">
                                       {t.recruiting && (
                                         <span className="tp-open">招募中</span>
@@ -1020,6 +1062,7 @@ export default function Planner() {
                                           </Popconfirm>
                                         )}
                                       {member(t, current) &&
+                                        (kind !== "invite" || !t.first_id || !t.second_id || manager) &&
                                         t.captain !== current && (
                                           <Popconfirm
                                             title="确定退出这支队伍？"
@@ -1056,7 +1099,7 @@ export default function Planner() {
                                       <RegistrationCell
                                         key={r.id}
                                         row={mark}
-                                        edit={edit}
+                                        edit={edit && (manager || !(mark?.verified || mark?.substitute || mark?.quota_source))}
                                         vp={r.practice}
                                         open={() =>
                                           setDialog({
@@ -1064,7 +1107,7 @@ export default function Planner() {
                                             round: r,
                                             team: t,
                                             mark,
-                                            edit,
+                                            edit: edit && (manager || !(mark?.verified || mark?.substitute || mark?.quota_source)),
                                           })
                                         }
                                       />
@@ -1077,7 +1120,8 @@ export default function Planner() {
                     </table>
                   </AntImage.PreviewGroup>
                 </div>
-                {!visible && (
+                )}
+                {!showScores && !visible && (
                   <Empty
                     className="tp-empty"
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -1146,6 +1190,12 @@ function Editor({
   const [rank, setRank] = useState<number | null>(m?.ranking || null);
   const [award, setAward] = useState(m?.award || "");
   const [remove, setRemove] = useState(false);
+  const [verified, setVerified] = useState(m?.verified ?? false);
+  const [played, setPlayed] = useState(m?.played ?? false);
+  const [offset, setOffset] = useState(m?.substitute ?? false);
+  const [invite, setInvite] = useState(r?.invitational ?? true);
+  const stage = kind === "invite" || kind === "regional";
+  const actual = state === "attended" || (state === "star" && (played || !!rank));
   const [file, setFile] = useState<File>();
   const [warning, setWarning] = useState("");
   const readonly = dialog.type === "entry" && !dialog.edit;
@@ -1189,7 +1239,8 @@ function Editor({
           }
           value={v ?? undefined}
           allowClear={!lead}
-          disabled={lead && !team && !b.manager}
+          disabled={(lead && !team && !b.manager) ||
+            (kind === "invite" && !b.manager && !!team?.first_id && !!team?.second_id)}
           onChange={(n) => change(n ?? null)}
           options={
             missing && v ? [...available, { value: v, label: old }] : available
@@ -1232,8 +1283,12 @@ function Editor({
         ends: practice ? null : field("ends") || null,
         practice,
         eventId: winter ? eventId : null,
+        invitational: invite,
+        seats: kind==="invite" && !practice && invite && field("seats") ? Number(field("seats")) : null,
       });
     }
+    if (form && isVp && canRank && (!field("practice") || !field("trainedAt")))
+      return setWarning("请填训练时间和赛题来源");
     const payload = {
       roundId: dialog.round.id,
       teamId: dialog.team?.id,
@@ -1245,6 +1300,13 @@ function Editor({
       practiceName: field("practice"),
       note: field("note"),
       removeImage: remove,
+      trainedAt: form && isVp && canRank && field("trainedAt") ? field("trainedAt") + ":00" : null,
+      verified: !!form && b.manager && isVp && canRank && verified,
+      played: !!form && stage && !isVp && actual,
+      substitute: !!form && b.manager && stage && !isVp && actual && offset,
+      ...(form && b.manager && kind==="regional" && !isVp && ["quota","signed","star","attended"].includes(state)
+        ? {quotaSource: field("quotaSource"), quotaOwner: field("quotaOwner"), quotaConditions: field("quotaConditions")}
+        : {}),
     };
     const data = new FormData();
     data.append(
@@ -1255,7 +1317,8 @@ function Editor({
     return save("/entries", data);
   }
   const target = team || r;
-  const canRemove = !!target || (!!m && !m.automatic && !readonly);
+  const canRemove = (target && !(team && kind === "invite" && team.first_id && team.second_id && !b.manager)) ||
+    (!!m && !m.automatic && !readonly);
   return (
     <Modal
       open
@@ -1362,7 +1425,18 @@ function Editor({
                 </label>
               )}
             </div>
-            {kind === "invite" && (
+            {kind === "invite" && !practice && (
+              <Checkbox checked={invite} onChange={(e) => setInvite(e.target.checked)}>
+                邀请赛（仅市赛请取消勾选）
+              </Checkbox>
+            )}
+            {kind === "invite" && !practice && invite && (
+              <label>本站可用名额
+                <Input name="seats" type="number" min={0} step={1} max={2147483647}
+                  defaultValue={r?.seats ?? undefined} placeholder="待定请留空" />
+              </label>
+            )}
+            {stage && (
               <Checkbox
                 checked={practice}
                 onChange={(e) => setPractice(e.target.checked)}
@@ -1409,7 +1483,7 @@ function Editor({
               </small>
             )}
             {readonly ? (
-              <p>{m && statusText(m, isVp)}</p>
+              <p>{m && statusText(m, isVp)} {m?.trained_at?.replace("T", " ")} {m?.verified && "· 已核验"}</p>
             ) : (
               <>
                 {isVp && (
@@ -1431,10 +1505,15 @@ function Editor({
                   </div>
                 )}
                 {isVp && canRank && (
+                  <label>完赛时间（北京时间）
+                    <input type="datetime-local" name="trainedAt" required defaultValue={m?.trained_at || ""} />
+                  </label>
+                )}
+                {isVp && canRank && (
                   <label>
-                    VP 训练赛名称
+                    赛题来源（年份、赛事与站点）
                     <Input
-                      name="practice"
+                      name="practice" required
                       maxLength={100}
                       defaultValue={m?.practice_name}
                     />
@@ -1449,12 +1528,36 @@ function Editor({
                       onChange={setState}
                       options={(winter
                         ? ["attended", "absent"]
-                        : kind === "regional"
+                        : stage
                           ? regionalStates
                           : teamStates
                       ).map((s) => ({ value: s, label: states[s] }))}
                     />
                   </label>
+                )}
+                {b.manager && kind === "regional" && !isVp && ["quota","signed","star","attended"].includes(state) && (
+                  <>
+                    <div className="tp-fields">
+                      <label>名额来源<Input name="quotaSource" maxLength={90} defaultValue={m?.quota_source || ""} placeholder="如赛事外卡" /></label>
+                      <label>分配权归属<Input name="quotaOwner" maxLength={90} defaultValue={m?.quota_owner || ""} placeholder="队伍或负责人" /></label>
+                    </div>
+                    <label>适用条件<Input name="quotaConditions" maxLength={240} defaultValue={m?.quota_conditions || ""} /></label>
+                  </>
+                )}
+                {stage && !isVp && state === "star" && (
+                  <Checkbox checked={played || !!rank} disabled={!!rank} onChange={e=>setPlayed(e.target.checked)}>
+                    已实际打星出赛
+                  </Checkbox>
+                )}
+                {b.manager && stage && !isVp && actual && dialog.round.invitational && (
+                  <Checkbox checked={offset} onChange={e=>setOffset(e.target.checked)}>
+                    已批准本场完整出赛折抵同阵容下一站新增的 1 场 VP（不加分）
+                  </Checkbox>
+                )}
+                {b.manager && isVp && canRank && (
+                  <Checkbox checked={verified} onChange={e=>setVerified(e.target.checked)}>
+                    核验通过（已核对三人阵容、完整新题、原赛时长及完赛凭证）
+                  </Checkbox>
                 )}
                 {canRank && (
                   <div className="tp-fields">

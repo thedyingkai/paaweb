@@ -534,33 +534,6 @@ public class TrackerService {
         }
     }
 
-    private void updateUserPracticeRating(Long userId) {
-        Long totalCount = practiceRecordMapper.selectCount(new QueryWrapper<OjPracticeRecord>().eq("user_id", userId));
-        int newPracticeRating = totalCount.intValue() * 2;
-        RatingComposition composition = ratingCompositionMapper.selectById(userId);
-        if (composition == null) {
-            composition = new RatingComposition();
-            composition.setUserId(userId);
-            composition.setRatingPractice(newPracticeRating);
-            composition.setRatingAll(newPracticeRating);
-            ratingCompositionMapper.insert(composition);
-        } else {
-            int diff = newPracticeRating - composition.getRatingPractice();
-            if (diff != 0) {
-                composition.setRatingPractice(newPracticeRating);
-                composition.setRatingAll(composition.getRatingContest() + composition.getRatingCertificate() + newPracticeRating);
-                ratingCompositionMapper.updateById(composition);
-                RatingLog logEntry = new RatingLog();
-                logEntry.setUserId(userId);
-                logEntry.setChangeValue(diff);
-                logEntry.setSourceType(3);
-                logEntry.setDescription("刷题数量更新，当前总题数: " + totalCount);
-                logEntry.setCreateTime(LocalDateTime.now());
-                ratingLogMapper.insert(logEntry);
-            }
-        }
-    }
-
     private String getPlatformColor(String platform) {
         switch (platform) {
             case "CodeForces":

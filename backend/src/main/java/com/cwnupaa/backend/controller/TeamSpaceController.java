@@ -157,6 +157,20 @@ public class TeamSpaceController {
         return records;
     }
 
+    @GetMapping("/reimbursement.pdf")
+    public ResponseEntity<byte[]> reimbursement(HttpServletRequest request) {
+        var u = verifiedUser(request);
+        // Forum moderation privileges do not grant access to internal documents.
+        require(membership.isCurrentMember(u.getUserId()), "仅限在任校队成员查阅");
+        var files = db.queryForList("SELECT original_pdf FROM besti_internal_document WHERE kind='reimbursement'", byte[].class);
+        if (files.isEmpty()) throw error(HttpStatus.NOT_FOUND, "文件尚未发布");
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+            .cacheControl(CacheControl.noStore().cachePrivate()).varyBy("Cookie")
+            .header("Content-Disposition", "inline; filename=\"ACM-reimbursement.pdf\"")
+            .header("X-Robots-Tag", "noindex, noarchive")
+            .header("X-Content-Type-Options", "nosniff").body(files.getFirst());
+    }
+
     @GetMapping("/me")
     public Result<?> me(HttpServletRequest request) {
         var u=verifiedUser(request);

@@ -62,12 +62,21 @@ public class RatingService {
 
     @Transactional(rollbackFor = Exception.class)
     public synchronized void refreshAllRatings() {
-        List<Term> allTerms = termMapper.selectList(new QueryWrapper<Term>()
-                .le("start_time", LocalDate.now())
-                .orderByDesc("start_time")
-                .last("LIMIT 10"));
-        Collections.reverse(allTerms);
+        LocalDateTime now = LocalDateTime.now();
+        var terms = termMapper.selectList(new QueryWrapper<Term>()
+                .le("start_time", now.toLocalDate()).orderByDesc("start_time").last("LIMIT 10"));
+        Map<Long,RatingComposition> current = scoresAt(now);
+        for (Term term : terms) {
+            LocalDateTime end = term.getEndTime() == null ? now : term.getEndTime().atTime(java.time.LocalTime.MAX);
+            saveTermRecord(term.getTermId(), end.isBefore(now) ? scoresAt(end) : current);
+        }
+        saveComposition(current);
+    }
 
+    /** Cumulative, undiluted points. Corrected records are dated by occurrence,
+     * not by the day the member supplied their evidence. No writes on preview. */
+    @Transactional(readOnly = true)
+    public Map<Long,RatingComposition> scoresAt(LocalDateTime cutoff) {
         List<Users> allUsers = userMapper.selectList(null);
         List<Long> allUserIds = allUsers.stream().map(Users::getUserId).collect(Collectors.toList());
 
@@ -117,16 +126,13 @@ public class RatingService {
             if (!CertificateIdentityService.matches(owner, userSchoolNames.get(grant.getUserId()),
                     grant.getSchoolName(), grant.getUserAccount(), grant.getRealName())) continue;
             CertificateType type = certTypeMap.get(grant.getCertificateTypeId());
-            Long scope = allTerms.isEmpty() ? 0L : type == null ? null : type.getTerm();
-            if (type != null && scope != null) {
-                grantsByTerm.computeIfAbsent(scope, k -> new ArrayList<>()).add(grant);
+            if (type != null && occurred(type.getTime(), grant.getCreateTime(), cutoff)) {
+                grantsByTerm.computeIfAbsent(0L, k -> new ArrayList<>()).add(grant);
             }
         }
-
-        Map<Long, List<CertificateVerify>> verifiesByTerm = certificateVerifyMapper.selectList(
-                new QueryWrapper<CertificateVerify>().eq("status", "approved")
-        ).stream().filter(v -> allTerms.isEmpty() || v.getTerm() != null)
-                .collect(Collectors.groupingBy(v -> allTerms.isEmpty() ? 0L : v.getTerm()));
+        var verified = certificateVerifyMapper.selectList(
+            new QueryWrapper<CertificateVerify>().eq("status", "approved")).stream()
+            .filter(v -> occurred(v.getTime(),v.getCreateTime(),cutoff)).toList();
 
         Map<Long, RatingComposition> runningRatings = new HashMap<>();
         for (Long uid : allUserIds) {
@@ -139,42 +145,27 @@ public class RatingService {
             runningRatings.put(uid, rc);
         }
 
-        LocalDateTime prevTermEndTime = LocalDateTime.of(1970, 1, 1, 0, 0);
-        LocalDateTime now = LocalDateTime.now();
-        var memberAwards = memberAwardRatingService.approvedAwards();
-
-        if (allTerms.isEmpty()) {
-            var credited = new HashSet<String>();
-            calculateContestScoreInScope(prevTermEndTime, now, runningRatings, categoryMap);
-            calculateCertificateScoreInTerm(0L, runningRatings, grantsByTerm, verifiesByTerm,
-                    levelScoreMap, levelMap, certificateLevels, certTypeMap, issueMap, credited);
-            calculateMemberAwardScore(prevTermEndTime, now, runningRatings, memberAwards, credited);
-            calculatePracticeScoreInScope(prevTermEndTime, now, runningRatings);
+        var since = LocalDateTime.of(1970,1,1,0,0);
+        var credited = new HashSet<String>();
+        calculateContestScoreInScope(since,cutoff,runningRatings,categoryMap);
+        calculateCertificateScoreInTerm(0L,runningRatings,grantsByTerm,Map.of(0L,verified),
+                levelScoreMap,levelMap,certificateLevels,certTypeMap,issueMap,credited);
+        calculateMemberAwardScore(since,cutoff,runningRatings,memberAwardRatingService.approvedAwards(),credited);
+        for (var stat : ojPracticeRecordMapper.selectPersonalSolves(cutoff)) {
+            var rating = runningRatings.get(((Number)stat.get("user_id")).longValue());
+            if (rating != null) rating.setRatingPractice(practicePoints(((Number)stat.get("solved_count")).longValue()));
         }
+        runningRatings.values().forEach(rc -> rc.setRatingAll(
+            rc.getRatingContest() + rc.getRatingCertificate() + rc.getRatingPractice()));
+        return runningRatings;
+    }
 
-        for (Term term : allTerms) {
-            LocalDateTime currentTermEndTime = (term.getEndTime() == null) ? LocalDateTime.MAX : term.getEndTime().atTime(23, 59, 59);
-            if (currentTermEndTime.isAfter(now)) currentTermEndTime = now;
+    public static int practicePoints(long solved) {
+        return (int)Math.round(20 * Math.sqrt(solved));
+    }
 
-            for (RatingComposition rc : runningRatings.values()) {
-                rc.setRatingContest((int) (rc.getRatingContest() * 0.20));
-                rc.setRatingCertificate((int) (rc.getRatingCertificate() * 0.20));
-                rc.setRatingPractice((int) (rc.getRatingPractice() * 0.20));
-            }
-
-            calculateContestScoreInScope(prevTermEndTime, currentTermEndTime, runningRatings, categoryMap);
-            var credited = new HashSet<String>();
-            calculateCertificateScoreInTerm(term.getTermId(), runningRatings, grantsByTerm, verifiesByTerm,
-                    levelScoreMap, levelMap, certificateLevels, certTypeMap, issueMap, credited);
-            calculateMemberAwardScore(prevTermEndTime, currentTermEndTime, runningRatings, memberAwards, credited);
-            calculatePracticeScoreInScope(prevTermEndTime, currentTermEndTime, runningRatings);
-
-            saveTermRecord(term.getTermId(), runningRatings);
-
-            prevTermEndTime = currentTermEndTime;
-        }
-
-        saveComposition(runningRatings);
+    private static boolean occurred(LocalDate day, LocalDateTime fallback, LocalDateTime cutoff) {
+        return day != null ? !day.isAfter(cutoff.toLocalDate()) : fallback == null || !fallback.isAfter(cutoff);
     }
 
     private void calculateMemberAwardScore(LocalDateTime start,LocalDateTime end,Map<Long,RatingComposition> ratings,
@@ -192,6 +183,7 @@ public class RatingService {
     private void calculateContestScoreInScope(LocalDateTime start, LocalDateTime end, Map<Long, RatingComposition> ratings, Map<Long, ContestCategory> categoryMap) {
         List<Event> events = eventMapper.selectList(new QueryWrapper<Event>().eq("status", 1));
         for (Event parent : events) {
+            if (MemberAwardRatingService.isTraining(parent.getName())) continue;
             Long boardId = externalBoardService.ratingBoardId(parent.getEventId());
             if (boardId == null) continue;
             Event event = externalBoardService.boardEvent(boardId);
@@ -203,7 +195,8 @@ public class RatingService {
 
     private void calculateEventScoresAndAdd(Event event, Long boardId, Map<Long, RatingComposition> ratings, Map<Long, ContestCategory> categoryMap) {
         ContestCategory category = categoryMap.get(event.getCategoryId());
-        if (category == null) return;
+        if (category == null || MemberAwardRatingService.isTraining(category.getName())
+                || MemberAwardRatingService.isTraining(event.getName())) return;
 
         boolean isSchoolLevel = false;
         if (category.getLevel() != null) {
@@ -306,6 +299,7 @@ public class RatingService {
         List<CertificateGrant> grants = grantsByTerm.getOrDefault(termId, Collections.emptyList());
         for (CertificateGrant grant : grants) {
             CertificateType type = certTypeMap.get(grant.getCertificateTypeId());
+            if (type!=null && MemberAwardRatingService.excluded(type.getTypeName())) continue;
             if (type!=null && type.getTime()!=null && type.getTime().isAfter(LocalDate.now())) continue;
             if (type != null && !Boolean.FALSE.equals(type.getRatingEnabled())) {
                 // For official grants, the user might be registered or unregistered (stored in userAccount)
@@ -338,6 +332,8 @@ public class RatingService {
         }
 
         for (CertificateVerify verify : verifies) {
+            if (MemberAwardRatingService.excluded(verify.getEventName())
+                    || MemberAwardRatingService.excluded(verify.getSubProjectName())) continue;
             if (verify.getTime()!=null && verify.getTime().isAfter(LocalDate.now())) continue;
             int score = levelScoreMap.getOrDefault(verify.getLevelId(), 0);
             Set<Long> scoredUserIds = new HashSet<>();
@@ -362,7 +358,8 @@ public class RatingService {
                                                 Map<Long, Integer> levelScoreMap,
                                                 Map<Long, CertificateLevel> levelMap,
                                                 List<CertificateLevel> certificateLevels) {
-        if (issue != null && "revoked".equals(issue.getStatus())) return 0;
+        if (issue != null && ("revoked".equals(issue.getStatus())
+                || MemberAwardRatingService.excluded(issue.getAwardName()))) return 0;
         CertificateLevel level=resolveOfficialCertificateLevel(type,issue,levelMap,certificateLevels);
         return level==null?levelScoreMap.getOrDefault(type.getTypeId(),0):level.getBaseRating()==null?0:level.getBaseRating();
     }
@@ -411,26 +408,6 @@ public class RatingService {
     private String normalizeAwardText(String value) {
         if (!StringUtils.hasText(value)) return "";
         return value.replaceAll("[\\s（）()【】\\[\\]、,，/\\\\-]", "");
-    }
-
-    private void calculatePracticeScoreInScope(LocalDateTime start, LocalDateTime end, Map<Long, RatingComposition> ratings) {
-        List<Map<String, Object>> dailyStats = ojPracticeRecordMapper.selectAllUserDailyStatsAfter(start,end);
-
-        for (Map<String, Object> stat : dailyStats) {
-            Long uid = ((Number) stat.get("user_id")).longValue();
-            Long count = ((Number) stat.get("solved_count")).longValue();
-            String dateStr = (String) stat.get("date_str");
-
-            LocalDateTime recordDate = LocalDate.parse(dateStr).atStartOfDay();
-
-            if (recordDate.isAfter(start) && !recordDate.isAfter(end)) {
-                RatingComposition rc = ratings.get(uid);
-                if (rc != null && count > 0) {
-                    int score = (int) Math.round(Math.log10(count + 1) * 10);
-                    rc.setRatingPractice(rc.getRatingPractice() + score);
-                }
-            }
-        }
     }
 
     private void saveTermRecord(Long termId, Map<Long, RatingComposition> ratings) {

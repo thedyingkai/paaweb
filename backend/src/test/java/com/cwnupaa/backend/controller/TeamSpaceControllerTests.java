@@ -29,6 +29,24 @@ class TeamSpaceControllerTests {
             "position".equals(kind)?"校队队长":"测试记录", "position".equals(kind)?"ACM 校队":"",
             "","",LocalDate.of(2026,9,1),LocalDate.of(2027,8,31),url,"","国家级","一等奖","regional","金牌");
     }
+    @Test void reimbursementIsForCurrentMembersOnlyIncludingWhenOpenedDirectly() {
+        assertEquals(HttpStatus.UNAUTHORIZED,assertThrows(ResponseStatusException.class,
+            ()->controller.reimbursement(new MockHttpServletRequest())).getStatusCode());
+        for (String role:List.of("student","super_admin")) {
+            assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
+                ()->controller.reimbursement(request(role,"normal"))).getStatusCode());
+        }
+        verifyNoInteractions(db);
+        when(membership.isCurrentMember(7L)).thenReturn(true);
+        byte[] pdf={37,80,68,70};
+        when(db.queryForList(anyString(),eq(byte[].class))).thenReturn(List.of(pdf));
+        var response=controller.reimbursement(request("student","normal"));
+        assertArrayEquals(pdf,response.getBody());
+        assertTrue(response.getHeaders().getCacheControl().contains("no-store"));
+        assertEquals(List.of("Cookie"),response.getHeaders().getVary());
+        when(membership.isCurrentMember(7L)).thenReturn(false);
+        assertThrows(ResponseStatusException.class,()->controller.reimbursement(request("student","normal")));
+    }
     @Test void anonymousCannotReadForum() {
         var error=assertThrows(ResponseStatusException.class,()->controller.topics(new MockHttpServletRequest(),1,"",""));
         assertEquals(HttpStatus.UNAUTHORIZED,error.getStatusCode());verifyNoInteractions(db);

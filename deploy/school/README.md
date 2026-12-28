@@ -12,15 +12,25 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261226-besti-r51 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261226-besti-r51 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261228-besti-r55 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261228-besti-r56 frontend
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
 
 构建时请核对镜像标签与本目录下的 `docker-compose.override.yml` 一致。同一批发布的前后端版本号可以不同。
 
-## 校队组队与报名（后端 r48，前端 r48）
+## 管理办法和计分（r54–55）
+
+当前规则取代下方历次升级记录中的刷题计分、队友共享计分和学期折算说明。个人积分为本人刷题、核验奖项和比赛分之和，按截至相应日期的有效记录累计。刷题分取 round(20 × √有效题数)。站内统计中心仍可展示分享记录，积分只读已绑定的本人账号。洛谷镜像题与对应 CF、AtCoder 题去重，QOJ 和 UCup 共用题号。排除洛谷入门档及明确的基础语法、入门题。缺失难度时参考同题元数据和标签，无明确入门证据按一道计。普通线上训练不计比赛与奖项分。
+
+在「公告」发布管理办法全文和原件。队内文件由授权维护人员在非公开环境将原 PDF 字节以参数化方式写入 besti_internal_document.original_pdf，kind 为 reimbursement，核对原件哈希。不要放入公开附件库、静态目录或仓库。交流区仅向在任校队成员显示入口，每次请求都重新核实名册。备份含非公开资料，按数据库同等权限保存。
+
+组队表中「邀请赛 / 市赛 → 选站积分」按赛季试算，设置计分和复核截止时间后自动封存。补训只计资格，折抵只计任务。实际首赛清零保护分。赛站名额未定就留空，跨名额线的并列留待公开抽签。区域赛名额跟随实际队伍登记来源、适用条件与分配权。已封存批次不随之后的明细改动。
+
+集成测试使用独立的空 PostgreSQL 实例，设置 PLANNER_TEST_PORT 后运行 TeamPlannerControllerTests 和 SelectionTests。前端可在 frontend 目录用 Node 22.12+ 执行 `node --experimental-strip-types scripts/station-order-regression.mjs`。
+
+## 校队组队与报名（r55）
 
 登录后从「校队 → 组队与报名」或校队交流区进入 `/team-planner`。页面、登记操作和截图读取都使用现役名册和交流区管理权限进行校验。表中队名与人员快照、报名进度、训练截图只存入站内数据库。导入实名数据的脚本和数据文件不要加入公开仓库。
 
@@ -28,9 +38,10 @@ docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookwo
 
 ```sh
 docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < SQL/migration_besti_team_planner.sql
+docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < SQL/migration_besti_selection.sql
 ```
 
-牛客寒假从关联赛事读取个人报名，队员通过原报名页报名或取消。校队队长和管理员可以维护赛季场次、确认出勤。新赛季先发布校队专属的牛客个人赛事，再在寒假页添加场次并选中该赛事。多人页每个赛季和组别独立组队，队长可开放空位并逐场登记。邀请赛和市赛共用队伍，VP 训练单独显示。这里的记录不触发外部报名、积分计算或荣誉墙更新。
+牛客寒假从关联赛事读取个人报名，队员通过原报名页报名或取消。校队队长和管理员可以维护赛季场次、确认出勤。新赛季先发布校队专属的牛客个人赛事，再在寒假页添加场次并选中该赛事。多人页每个赛季和组别独立组队，队长可开放空位并逐场登记。邀请赛和市赛共用队伍，VP 训练单独显示。登记不触发外部报名或荣誉墙更新。已核验的出勤和合练可计入邀请赛选站积分。
 
 赛季筛选优先使用该赛季的组队表。更早的赛季若只有 ICPC、CCPC 历史参赛记录，页面只读展示已有阵容，不据此推断队长或报名状态。「只看我的」按已关联的账号筛选。牛客暑期多校的总排名和单场排名分开存储，多校备注只在对应队伍下展示。VP 截图可点开预览，直达链接为 /team-planner?season=2026&tab=invite&view=vp。
 

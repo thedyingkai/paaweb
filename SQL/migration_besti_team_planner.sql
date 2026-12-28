@@ -150,10 +150,10 @@ WHERE practice AND kind='invite' AND starts IS NOT NULL AND (ends IS NULL OR sta
 CREATE OR REPLACE VIEW besti_plan_vp_conflict AS
 SELECT v.id AS round_id, e.team_id, string_agg(DISTINCT r.label,'、' ORDER BY r.label) AS contests
 FROM besti_plan_round v
-JOIN besti_plan_round r ON r.season=v.season AND r.kind='invite' AND NOT r.practice
+JOIN besti_plan_round r ON r.season=v.season AND r.kind=v.kind AND NOT r.practice
   AND r.starts<=coalesce(v.ends,v.starts) AND v.starts<=coalesce(r.ends,r.starts)
 JOIN besti_plan_entry e ON e.round_id=r.id AND e.state IN ('signed','star','attended')
-WHERE v.kind='invite' AND v.practice AND e.team_id IS NOT NULL
+WHERE v.kind IN ('invite','regional') AND v.practice AND e.team_id IS NOT NULL
 GROUP BY v.id,e.team_id;
 
 -- The original worksheet used attendance for competition-only notes.
