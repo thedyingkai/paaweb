@@ -12,15 +12,21 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261228-besti-r57 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261228-besti-r57 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261228-besti-r58 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261228-besti-r58 frontend
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
 
 构建时请核对镜像标签与本目录下的 `docker-compose.override.yml` 一致。同一批发布的前后端版本号可以不同。
 
-## 管理办法和计分（r57）
+## 管理办法和计分（r58）
+
+升级前先备份数据库，执行 `SQL/migration_besti_competition_points.sql`，再启动 r58。迁移仅增加参赛组别、当前和学期积分明细列。启动时按已核验来源重算。旧镜像可忽略新增字段，回滚后需核对原分值是否已重算。
+
+排行榜固定展示 XCPC、蓝桥杯、天梯赛。点击分类分数可查看赛事、日期、奖项和分值。点总积分可查看所有计分项，包括沿用等级分的其他赛事。分值表由 `CompetitionPoints.RULES` 定义，前端读取 `/api/rating/competition-points`，学校认定的等级和荣誉墙统计不变。正式奖项与打星等效奖牌按同档计分，优胜奖和打星打铁均为零。蓝桥杯 B 组和天梯赛个人全国奖使用对应分表，其他组别和团体奖沿用原认定分值。
+
+运行 `node --experimental-strip-types scripts/competition-points-regression.mjs` 检查三列和空值。后端集成测试使用独立的 PostgreSQL 及 PLANNER_TEST_PORT。
 
 当前规则取代下方历次升级记录中的刷题计分、队友共享计分和学期折算说明。个人积分为本人刷题、核验奖项和比赛分之和，按截至相应日期的有效记录累计。个人榜和邀请赛选站统一采用 round(50 × √有效题数) 计算刷题分，已封存的选站结果不重算。站内统计中心仍可展示分享记录，积分只读已绑定的本人账号。洛谷镜像题与对应 CF、AtCoder 题去重，QOJ 和 UCup 共用题号。排除洛谷入门档及明确的基础语法、入门题。缺失难度时参考同题元数据和标签，无明确入门证据按一道计。普通线上训练不计比赛与奖项分。
 

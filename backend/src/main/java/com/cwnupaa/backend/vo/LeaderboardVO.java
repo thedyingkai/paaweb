@@ -14,6 +14,10 @@ public class LeaderboardVO {
     private Integer ratingContest;
     private Integer ratingCertificate;
     private Integer ratingPractice;
+    private java.util.List<CompetitionPoint> competitionDetails;
+
+    public java.util.List<CompetitionPoint> getCompetitionDetails() { return competitionDetails; }
+    public void setCompetitionDetails(java.util.List<CompetitionPoint> details) { competitionDetails = details; }
 
     public Integer getRank() {
         return rank;

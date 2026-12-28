@@ -50,7 +50,7 @@ class RatingRecalculationTests {
         when(history.insert(any(RatingTermRecord.class))).thenAnswer(x->{RatingTermRecord r=x.getArgument(0);snapshots.put(r.getTermId(),r);return 1;});
     }
     <T>T get(Class<T> cls,String field){return cls.cast(ReflectionTestUtils.getField(service,field));}
-    MemberAwardRatingService.Award award(LocalDate date,int score){return new MemberAwardRatingService.Award(2,date,score,MemberAwardRatingService.key(2,"测试区域赛",date,"国家级","二等奖"));}
+    MemberAwardRatingService.Award award(LocalDate date,int score){return new MemberAwardRatingService.Award(2,date,new com.cwnupaa.backend.vo.CompetitionPoint("XCPC","测试区域赛",date.toString(),"区域赛","银牌",score),MemberAwardRatingService.key(2,"测试区域赛",date,"国家级","二等奖"));}
     void awards(MemberAwardRatingService.Award... awards){when(get(MemberAwardRatingService.class,"memberAwardRatingService").approvedAwards()).thenReturn(List.of(awards));}
     void practice(LocalDate date){practice.add(Map.of("user_id",2L,"date_str",date.toString(),"solved_count",9L));}
     Term term(long id,LocalDate from,LocalDate to){var t=new Term();t.setTermId(id);t.setStartTime(from);t.setEndTime(to);return t;}
@@ -76,6 +76,8 @@ class RatingRecalculationTests {
         awards(award(first,700),award(second,400));practice(first);
         service.refreshAllRatings();
         assertThat(snapshots.get(1L).getRatingAll()).isEqualTo(850);
+        assertThat(snapshots.get(1L).getCompetitionDetails()).hasSize(1);
+        assertThat(snapshots.get(2L).getCompetitionDetails()).hasSize(2);
         assertThat(snapshots.get(2L).getRatingCertificate()).isEqualTo(1100);
         assertThat(saved.get(2L).getRatingAll()).isEqualTo(1250);
     }
@@ -88,6 +90,24 @@ class RatingRecalculationTests {
         assertThat(selection.getRatingPractice()).isEqualTo(150).isEqualTo(personal.getRatingPractice());
         assertThat(selection.getRatingAll()).isEqualTo(850).isEqualTo(personal.getRatingAll());
         assertThat(service.scoresAt(date.minusDays(1).atTime(23,59)).get(2L).getRatingAll()).isZero();
+    }
+    @Test void invitationPersonalTermAndSelectionScoresAgreeAndDetailsClearOnRevocation() {
+        var line=CompetitionPoints.award("ICPC","赛站",date,"invitational",null,"省部级","二等奖","银牌",false,null,400);
+        var award=new MemberAwardRatingService.Award(2,date,line,"k");
+        awards(award,award);
+        terms.add(term(1,date.minusDays(2),null));
+        user.setIsEnrolledStu(1);
+        service.refreshAllRatings();
+        var current=saved.get(2L);
+        var cutoff=service.scoresAt(date.atTime(23,59)).get(2L);
+        assertThat(current.getRatingCertificate()).isEqualTo(550).isEqualTo(cutoff.getRatingCertificate());
+        assertThat(current.getCompetitionDetails()).containsExactly(line);
+        assertThat(snapshots.get(1L).getCompetitionDetails()).containsExactly(line);
+        when(get(RatingCompositionMapper.class,"ratingCompositionMapper").selectList(any())).thenReturn(List.of(current));
+        assertThat(service.getLeaderboard(null).getFirst().getCompetitionDetails()).containsExactly(line);
+        awards(); service.refreshAllRatings();
+        assertThat(saved.get(2L).getCompetitionDetails()).isEmpty();
+        assertThat(saved.get(2L).getRatingCertificate()).isZero();
     }
     @Test void noTrainingOrConsolationAndSingleRounding() {
         assertThat(RatingService.practicePoints(0)).isZero();
@@ -105,6 +125,7 @@ class RatingRecalculationTests {
         when(get(CertificateIdentityService.class,"certificateIdentityService").verifiedUser(2L)).thenReturn(user);
         awards(award(date,700));service.refreshAllRatings();
         assertThat(saved.get(2L).getRatingCertificate()).isEqualTo(700);
+        assertThat(saved.get(2L).getCompetitionDetails()).hasSize(1);
     }
     @Test void officialCertificateWithoutTermIsIncludedInCurrentScore() {
         var type=new CertificateType();type.setCertificateTypeId(10L);type.setTypeId(1L);type.setTime(date);type.setTypeName("测试区域赛");

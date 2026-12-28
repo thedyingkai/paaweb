@@ -27,7 +27,16 @@ class TeamSpaceControllerTests {
     private TeamSpaceController.MemberRecord record(String kind,String family,String url) {
         return new TeamSpaceController.MemberRecord(null,null,kind,family,
             "position".equals(kind)?"校队队长":"测试记录", "position".equals(kind)?"ACM 校队":"",
-            "","",LocalDate.of(2026,9,1),LocalDate.of(2027,8,31),url,"","国家级","一等奖","regional","金牌");
+            "","",LocalDate.of(2026,9,1),LocalDate.of(2027,8,31),url,"","国家级","一等奖","regional","金牌",null);
+    }
+    @Test void requiresDivisionForLanqiaoAndDistinguishesGpltTeamFromIndividual() {
+        var lan=new TeamSpaceController.MemberRecord(null,null,"award","蓝桥杯","蓝桥杯全国总决赛",
+                "","","",null,null,"","","省部级","一等奖","national",null,"B组");
+        assertDoesNotThrow(()->TeamSpaceController.validate(lan));
+        assertThrows(ResponseStatusException.class,()->TeamSpaceController.validate(record("award","天梯赛","")));
+        var team=new TeamSpaceController.MemberRecord(null,null,"award","天梯赛","天梯赛",
+                "","","",null,null,"","","国家级","一等奖",null,null,"团体奖");
+        assertDoesNotThrow(()->TeamSpaceController.validate(team));
     }
     @Test void reimbursementIsForCurrentMembersOnlyIncludingWhenOpenedDirectly() {
         assertEquals(HttpStatus.UNAUTHORIZED,assertThrows(ResponseStatusException.class,
@@ -148,7 +157,7 @@ class TeamSpaceControllerTests {
     }
     @Test void memberCannotOverwriteAnotherOwner() {
         when(db.queryForList("SELECT user_id,version,history_link_id FROM besti_member_record WHERE id=? FOR UPDATE",42L)).thenReturn(List.of(Map.of("user_id",8L,"version",1)));
-        var r=new TeamSpaceController.MemberRecord(42L,1,"award","ICPC","测试","","","",null,null,"","","省部级","二等奖","invitational","银牌");
+        var r=new TeamSpaceController.MemberRecord(42L,1,"award","ICPC","测试","","","",null,null,"","","省部级","二等奖","invitational","银牌",null);
         var error=assertThrows(ResponseStatusException.class,()->controller.saveRecord(request("student","normal"),r));
         assertEquals(HttpStatus.FORBIDDEN,error.getStatusCode());verify(db,never()).update(anyString(),any(Object[].class));
     }
@@ -161,46 +170,46 @@ class TeamSpaceControllerTests {
     @Test void linkedHistoryCannotBeRewrittenOrDeletedThroughPersonalRecordEndpoints() {
         when(db.queryForList("SELECT user_id,version,history_link_id FROM besti_member_record WHERE id=? FOR UPDATE",42L)).thenReturn(List.of(Map.of("user_id",7L,"version",1,"history_link_id",99L)));
         when(db.queryForList("SELECT user_id,history_link_id FROM besti_member_record WHERE id=?",42L)).thenReturn(List.of(Map.of("user_id",7L,"history_link_id",99L)));
-        var r=new TeamSpaceController.MemberRecord(42L,1,"award","ICPC","测试","","","",null,null,"","","国家级","一等奖","regional","金牌");
+        var r=new TeamSpaceController.MemberRecord(42L,1,"award","ICPC","测试","","","",null,null,"","","国家级","一等奖","regional","金牌",null);
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->controller.saveRecord(request("student","normal"),r)).getStatusCode());
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->controller.deleteRecord(request("student","normal"),42L)).getStatusCode());
         verify(db,never()).update(anyString(),any(Object[].class));
     }
     @Test void rejectsReversedTenureDates() {
-        var r=new TeamSpaceController.MemberRecord(null,null,"position","","校队队长","ACM 校队","","",LocalDate.of(2026,11,10),LocalDate.of(2026,1,1),"","",null,null,null,null);
+        var r=new TeamSpaceController.MemberRecord(null,null,"position","","校队队长","ACM 校队","","",LocalDate.of(2026,11,10),LocalDate.of(2026,1,1),"","",null,null,null,null,null);
         assertThrows(ResponseStatusException.class,()->TeamSpaceController.validate(r));
     }
     @Test void allAwardLevelsAndGradesAreAcceptedButFreeTextIsRejected() {
         for (String level : List.of("省部级", "国家级", "校级")) {
             for (String grade : List.of("一等奖", "二等奖", "三等奖", "特等奖", "优秀奖")) {
-                var r = new TeamSpaceController.MemberRecord(null,null,"award","联盟主办","比赛","","","",null,null,"","",level,grade,null,null);
+                var r = new TeamSpaceController.MemberRecord(null,null,"award","联盟主办","比赛","","","",null,null,"","",level,grade,null,null,null);
                 assertDoesNotThrow(() -> TeamSpaceController.validate(r));
             }
         }
-        var r = new TeamSpaceController.MemberRecord(null,null,"award","ICPC","比赛","","金牌","",null,null,"","","国际级","金奖","regional","金牌");
+        var r = new TeamSpaceController.MemberRecord(null,null,"award","ICPC","比赛","","金牌","",null,null,"","","国际级","金奖","regional","金牌",null);
         assertThrows(ResponseStatusException.class,()->TeamSpaceController.validate(r));
     }
     @Test void positionRequiresMatchingOrganizationAndExplicitTenure() {
-        var wrongOrganization = new TeamSpaceController.MemberRecord(null,null,"position","","主要负责人","计算机工程师联盟","","",LocalDate.of(2026,9,1),LocalDate.of(2027,8,31),"","",null,null,null,null);
+        var wrongOrganization = new TeamSpaceController.MemberRecord(null,null,"position","","主要负责人","计算机工程师联盟","","",LocalDate.of(2026,9,1),LocalDate.of(2027,8,31),"","",null,null,null,null,null);
         assertThrows(ResponseStatusException.class,()->TeamSpaceController.validate(wrongOrganization));
-        var noEnd = new TeamSpaceController.MemberRecord(null,null,"position","","队员","ACM 校队","","",LocalDate.of(2026,9,1),null,"","",null,null,null,null);
+        var noEnd = new TeamSpaceController.MemberRecord(null,null,"position","","队员","ACM 校队","","",LocalDate.of(2026,9,1),null,"","",null,null,null,null,null);
         assertThrows(ResponseStatusException.class,()->TeamSpaceController.validate(noEnd));
     }
     @Test void xcpcRecognitionMatchesCompetitionAwardAndStage() {
         String[][] pairs = {{"金牌","一等奖"},{"银牌","二等奖"},{"铜牌","三等奖"},{"优胜奖","优秀奖"}};
         for (String family : List.of("ICPC","CCPC")) for (String stage : List.of("regional","final","invitational")) for (String[] pair : pairs) {
             String level = "invitational".equals(stage) ? "省部级" : "国家级";
-            var valid = new TeamSpaceController.MemberRecord(null,null,"award",family,"比赛","","","",null,null,"","",level,pair[1],stage,pair[0]);
+            var valid = new TeamSpaceController.MemberRecord(null,null,"award",family,"比赛","","","",null,null,"","",level,pair[1],stage,pair[0],null);
             assertDoesNotThrow(() -> TeamSpaceController.validate(valid));
-            var wrongGrade = new TeamSpaceController.MemberRecord(null,null,"award",family,"比赛","","","",null,null,"","",level,"特等奖",stage,pair[0]);
+            var wrongGrade = new TeamSpaceController.MemberRecord(null,null,"award",family,"比赛","","","",null,null,"","",level,"特等奖",stage,pair[0],null);
             assertThrows(ResponseStatusException.class,() -> TeamSpaceController.validate(wrongGrade));
-            var wrongLevel = new TeamSpaceController.MemberRecord(null,null,"award",family,"比赛","","","",null,null,"","","校级",pair[1],stage,pair[0]);
+            var wrongLevel = new TeamSpaceController.MemberRecord(null,null,"award",family,"比赛","","","",null,null,"","","校级",pair[1],stage,pair[0],null);
             assertThrows(ResponseStatusException.class,() -> TeamSpaceController.validate(wrongLevel));
         }
     }
     @Test void xcpcRejectsMissingOrRecognizedGradeAsOriginalAward() {
         for (String original : new String[]{null,"","一等奖","优秀奖"}) {
-            var r = new TeamSpaceController.MemberRecord(null,null,"award","ICPC","比赛","","","",null,null,"","","国家级","优秀奖","regional",original);
+            var r = new TeamSpaceController.MemberRecord(null,null,"award","ICPC","比赛","","","",null,null,"","","国家级","优秀奖","regional",original,null);
             assertThrows(ResponseStatusException.class,() -> TeamSpaceController.validate(r));
         }
     }
@@ -214,10 +223,10 @@ class TeamSpaceControllerTests {
         verify(db,never()).update(anyString(),any(Object[].class));
     }
     @Test void organizingExperienceRequiresOrganizerRoleAndDateButNoAward() {
-        var record=new TeamSpaceController.MemberRecord(null,null,"organizing","联盟主办","校赛","计算机工程师联盟","命题与技术保障","",LocalDate.now(),null,"","",null,null,null,null);
+        var record=new TeamSpaceController.MemberRecord(null,null,"organizing","联盟主办","校赛","计算机工程师联盟","命题与技术保障","",LocalDate.now(),null,"","",null,null,null,null,null);
         assertDoesNotThrow(()->TeamSpaceController.validate(record));
         assertThrows(ResponseStatusException.class,()->TeamSpaceController.validate(record("organizing","联盟主办","")));
-        var missingDate=new TeamSpaceController.MemberRecord(null,null,"organizing","联盟主办","校赛","联盟","命题","",null,null,"","",null,null,null,null);
+        var missingDate=new TeamSpaceController.MemberRecord(null,null,"organizing","联盟主办","校赛","联盟","命题","",null,null,"","",null,null,null,null,null);
         assertThrows(ResponseStatusException.class,()->TeamSpaceController.validate(missingDate));
         when(db.queryForObject(anyString(),eq(Long.class),any(Object[].class))).thenReturn(19L);
         assertDoesNotThrow(()->controller.saveRecord(request("student","normal"),record));

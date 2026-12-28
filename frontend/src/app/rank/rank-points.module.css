@@ -1,0 +1,47 @@
+.points {
+  display: inline-flex;
+  min-width: 2.4em;
+  min-height: 32px;
+  padding: 0 4px;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  color: #175fa7;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.points:hover, .points:focus-visible { color: #0958d9; background: #e6f4ff; }
+.mine { display: grid; grid-template-columns: minmax(180px,1fr) 3fr; align-items: center; gap: 20px; }
+.stats { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 14px; text-align: center; }
+.stats .points { font-size: 22px; font-weight: 500; }
+.stats .points strong { font: inherit; }
+.stats :global(.ant-statistic-content) { display: flex; align-items: center; justify-content: center; min-height: 36px; }
+.title, .event { overflow-wrap: anywhere; }
+.title { padding-right: 24px; }
+.summary, .lines li { display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+.summary { padding: 10px 14px; margin-top: 16px; background: #edf6ff; border-radius: 8px; color: #3e5e7c; }
+.summary strong { color: #0e61b6; font-size: 18px; }
+.lines { margin: 0; padding: 0; list-style: none; max-height: 60dvh; overflow-y: auto; }
+.lines li { padding: 14px 3px; border-bottom: 1px solid #e5edf5; }
+.lines li:last-child { border-bottom: none; }
+.lines li > div { min-width: 0; }
+.lines strong { flex-shrink: 0; text-align: right; color: #0a5daa; font-variant-numeric: tabular-nums; }
+.event { font-weight: 500; color: #142f49; }
+.result { margin-top: 4px; font-size: 13px; color: #596e83; }
+.schedule { overflow-x: auto; margin: 12px 0; }
+.schedule table { width: 100%; border-collapse: collapse; text-align: center; white-space: nowrap; }
+.schedule th { background: #edf5ff; }
+.schedule th, .schedule td { padding: 6px 12px; border-bottom: 1px solid #dce7f2; }
+@media (max-width: 860px) {
+  .mine { grid-template-columns: 1fr; }
+}
+@media (max-width: 590px) {
+  .stats { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px 4px; }
+  .stats > :first-child { grid-column: 1 / 3; }
+  .stats > :last-child { grid-area: 1 / 3; }
+  .stats .points, .stats :global(.ant-statistic-content) { font-size: 18px; }
+  .stats :global(.ant-statistic-title) { font-size: 13px; }
+}

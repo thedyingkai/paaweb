@@ -49,7 +49,7 @@ class HistoricalAwardServiceTests {
         db.update("INSERT INTO school VALUES(1,1),(2,2)");db.update("INSERT INTO major VALUES(1,1),(2,2)");
         db.update("INSERT INTO users VALUES(1,'管理员','000',1,'normal','管理员'),(2,'张三','20260001',1,'normal','甲'),(3,'张三','20260002',1,'normal','乙'),(4,'张三','20260001',2,'normal','外校'),(9,'李四','20260009',1,'pending','未认证')");
         new ResourceDatabasePopulator(new FileSystemResource("../SQL/migration_besti_team_space.sql")).execute(context.getBean(DataSource.class));
-        for(String column:List.of("award_level VARCHAR(20)","award_grade VARCHAR(20)","contest_stage VARCHAR(30)","contest_award VARCHAR(20)")) db.execute("ALTER TABLE besti_member_record ADD "+column);
+        for(String column:List.of("award_division VARCHAR(24)","award_level VARCHAR(20)","award_grade VARCHAR(20)","contest_stage VARCHAR(30)","contest_award VARCHAR(20)")) db.execute("ALTER TABLE besti_member_record ADD "+column);
         new ResourceDatabasePopulator(new FileSystemResource("../SQL/migration_besti_history_claims.sql")).execute(context.getBean(DataSource.class));
         source=new ArrayList<>();source.add(honor("formal",true,"regional","银牌","",List.of("张三","李四")));
         source.add(honor("star",false,"regional","","铜牌",List.of("张三","李四")));
@@ -77,6 +77,19 @@ class HistoricalAwardServiceTests {
         service.review(actor(1),id,new HistoricalAwardService.Decision(1,true,"已核对报名名单"));
         assertThat(record(2,"formal")).containsEntry("kind","award").containsEntry("contest_award","银牌").containsEntry("award_level","国家级").containsEntry("award_grade","二等奖").containsEntry("status","verified");
         assertThat(count("besti_honor_audit")).isEqualTo(3);
+    }
+    @Test void divisionsAndOriginalMedalsUseTheTeamScheduleOnlyAfterVerification() {
+        db.update("INSERT INTO certificate_level VALUES(5,'省部级','一等奖',500),(6,'省部级','二等奖',400),(7,'国家级','一等奖',850)");
+        db.update("""
+            INSERT INTO besti_member_record(user_id,kind,family,title,created_by,award_level,award_grade,contest_stage,contest_award,award_division,status)
+            VALUES (2,'award','蓝桥杯','蓝桥杯国赛',2,'省部级','一等奖','national',NULL,'B组','verified'),
+                   (2,'award','天梯赛','天梯赛',2,'国家级','一等奖',NULL,NULL,'个人奖','verified'),
+                   (2,'award','CCPC','邀请赛',2,'省部级','一等奖','invitational','金牌',NULL,'verified'),
+                   (2,'award','ICPC','邀请赛',2,'省部级','二等奖','invitational','银牌',NULL,'pending')
+            """);
+        var results=new MemberAwardRatingService(db).approvedAwards();
+        assertThat(results).extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(550,550,700);
+        assertThat(results).extracting(a->a.detail().family()).containsExactlyInAnyOrder("XCPC","蓝桥杯","天梯赛");
     }
     @Test void verifiedFormalAndStarredAwardsWithMatchingIdentityContributeRating() {
         var ratings=new MemberAwardRatingService(db);
@@ -192,7 +205,7 @@ class HistoricalAwardServiceTests {
         assertThat(new MemberAwardRatingService(db).approvedAwards())
             .extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(700,550,400);
     }
-    @Test void starredInvitationalUsesProvincialPointsAndMigrationRepairsOldRowsIdempotently() throws Exception {
+    @Test void starredInvitationalKeepsProvincialGradeAndUsesInvitePointsAfterMigration() throws Exception {
         source.add(honor("star-invite",false,"invitational","","铜牌",List.of("张三")));
         source.add(honor("star-final",false,"final","","优胜奖",List.of("张三")));
         db.update("UPDATE sys_intro SET content=? WHERE category='honors'",json.writeValueAsString(source));
@@ -204,7 +217,7 @@ class HistoricalAwardServiceTests {
         var rows=db.queryForList("SELECT * FROM besti_member_record ORDER BY id");
         migration.execute(context.getBean(DataSource.class));
         assertThat(db.queryForList("SELECT * FROM besti_member_record ORDER BY id")).isEqualTo(rows);
-        assertThat(new MemberAwardRatingService(db).approvedAwards()).extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(550,300);
+        assertThat(new MemberAwardRatingService(db).approvedAwards()).extracting(MemberAwardRatingService.Award::points).containsExactlyInAnyOrder(550,400);
         assertThat(record(2,"prelim")).containsEntry("award_level",null).containsEntry("kind","registration");
         assertThat(record(2,"star-invite")).containsEntry("result","打星 · 等效铜牌").containsEntry("is_starred",true);
         db.update("UPDATE besti_member_record SET status='pending' WHERE is_starred=true");

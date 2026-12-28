@@ -50,7 +50,7 @@ public class TeamSpaceController {
 
     public record MemberRecord(Long id, Integer version, String kind, String family, String title,
         String organization, String result, String teamName, LocalDate startDate, LocalDate endDate,
-        String sourceUrl, String notes, String awardLevel, String awardGrade, String contestStage, String contestAward) {}
+        String sourceUrl, String notes, String awardLevel, String awardGrade, String contestStage, String contestAward, String awardDivision) {}
     public record Review(int version, boolean approved, String note) {}
     public record Roster(MemberRecord record, List<Long> userIds) {}
     public record Topic(String category, String title, String content) {}
@@ -106,6 +106,10 @@ public class TeamSpaceController {
                 || !BestiRecordPolicy.AWARD_LEVELS.contains(r.awardLevel()) || !BestiRecordPolicy.AWARD_GRADES.contains(r.awardGrade())))
             throw error(HttpStatus.BAD_REQUEST,"请选择奖项级别与等次");
         if ("award".equals(r.kind())) {
+            if ("蓝桥杯".equals(r.family()) && !Set.of("A组","B组","C组","研究生组","其他组别").contains(text(r.awardDivision(),24,false)))
+                throw error(HttpStatus.BAD_REQUEST,"请选择蓝桥杯参赛组别");
+            if ("天梯赛".equals(r.family()) && !Set.of("个人奖","团体奖","高校奖").contains(text(r.awardDivision(),24,false)))
+                throw error(HttpStatus.BAD_REQUEST,"请选择天梯赛奖项类别");
             try {
                 String level = BestiRecordPolicy.recognizedLevel(r.family(), r.contestStage());
                 if (level != null && !level.equals(r.awardLevel()))
@@ -144,6 +148,10 @@ public class TeamSpaceController {
     }
     private String awardLevel(MemberRecord r) { return "award".equals(r.kind()) ? r.awardLevel() : null; }
     private String awardGrade(MemberRecord r) { return "award".equals(r.kind()) ? r.awardGrade() : null; }
+    private String awardDivision(MemberRecord r) {
+        return "award".equals(r.kind()) && ("蓝桥杯".equals(r.family()) || "天梯赛".equals(r.family()))
+                ? text(r.awardDivision(),24,true) : null;
+    }
     private String contestAward(MemberRecord r) { return "award".equals(r.kind()) && BestiRecordPolicy.isXcpc(r.family()) ? text(r.contestAward(),20,true) : null; }
     private List<Map<String,Object>> displayRecords(List<Map<String,Object>> records) {
         for (var r : records) {
@@ -231,14 +239,14 @@ public class TeamSpaceController {
         require(number(existing,"user_id")==u.getUserId(),"只能修改自己的记录");
         if(existing.get("history_link_id")!=null) throw error(HttpStatus.CONFLICT,"历史战绩须由管理员在归属管理中修正，不能改写为自填奖项");
         if (r.version()==null || number(existing,"version")!=r.version()) throw error(HttpStatus.CONFLICT,"记录已更新，请刷新后再保存");
-        db.update("UPDATE besti_member_record SET kind=?,family=?,title=?,organization=?,result=?,team_name=?,start_date=?,end_date=?,source_url=?,notes=?,status='pending',review_note='',reviewed_by=NULL,version=version+1,updated_at=now(),award_level=?,award_grade=?,contest_stage=?,contest_award=? WHERE id=?",
-            r.kind(),"position".equals(r.kind())?"":r.family(),text(r.title(),200,true),text(r.organization(),200,false),result(r),text(r.teamName(),200,false),r.startDate(),r.endDate(),text(r.sourceUrl(),1000,false),text(r.notes(),4000,false),awardLevel(r),awardGrade(r),"award".equals(r.kind())?text(r.contestStage(),30,false):null,contestAward(r),r.id());
+        db.update("UPDATE besti_member_record SET kind=?,family=?,title=?,organization=?,result=?,team_name=?,start_date=?,end_date=?,source_url=?,notes=?,status='pending',review_note='',reviewed_by=NULL,version=version+1,updated_at=now(),award_level=?,award_grade=?,contest_stage=?,contest_award=?,award_division=? WHERE id=?",
+            r.kind(),"position".equals(r.kind())?"":r.family(),text(r.title(),200,true),text(r.organization(),200,false),result(r),text(r.teamName(),200,false),r.startDate(),r.endDate(),text(r.sourceUrl(),1000,false),text(r.notes(),4000,false),awardLevel(r),awardGrade(r),"award".equals(r.kind())?text(r.contestStage(),30,false):null,contestAward(r),awardDivision(r),r.id());
         RatingRefreshRequested.publish(ratingEvents);
         return Result.success("已保存，等待核验");
     }
     private Long insertRecord(MemberRecord r,long owner,long creator) {
-        return db.queryForObject("INSERT INTO besti_member_record(user_id,kind,family,title,organization,result,team_name,start_date,end_date,source_url,notes,created_by,award_level,award_grade,contest_stage,contest_award) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",Long.class,
-            owner,r.kind(),"position".equals(r.kind())?"":r.family(),text(r.title(),200,true),text(r.organization(),200,false),result(r),text(r.teamName(),200,false),r.startDate(),r.endDate(),text(r.sourceUrl(),1000,false),text(r.notes(),4000,false),creator,awardLevel(r),awardGrade(r),"award".equals(r.kind())?text(r.contestStage(),30,false):null,contestAward(r));
+        return db.queryForObject("INSERT INTO besti_member_record(user_id,kind,family,title,organization,result,team_name,start_date,end_date,source_url,notes,created_by,award_level,award_grade,contest_stage,contest_award,award_division) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",Long.class,
+            owner,r.kind(),"position".equals(r.kind())?"":r.family(),text(r.title(),200,true),text(r.organization(),200,false),result(r),text(r.teamName(),200,false),r.startDate(),r.endDate(),text(r.sourceUrl(),1000,false),text(r.notes(),4000,false),creator,awardLevel(r),awardGrade(r),"award".equals(r.kind())?text(r.contestStage(),30,false):null,contestAward(r),awardDivision(r));
     }
     @PostMapping("/roster")
     @Transactional

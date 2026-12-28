@@ -34,6 +34,11 @@ public class RatingController {
         return Result.success(ratingService.getLeaderboard(termId));
     }
 
+    @GetMapping("/competition-points")
+    public Result<List<com.cwnupaa.backend.service.CompetitionPoints.Band>> competitionPoints() {
+        return Result.success(com.cwnupaa.backend.service.CompetitionPoints.RULES);
+    }
+
     @GetMapping("/terms")
     public Result<List<Term>> getTerms() {
         return Result.success(termMapper.selectList(new QueryWrapper<Term>().orderByDesc("start_time")));

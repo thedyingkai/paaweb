@@ -56,6 +56,7 @@ type Entry = {
   award_grade?: string;
   contest_stage?: string;
   contest_award?: string;
+  award_division?: string;
   source_url: string;
   notes: string;
   status: string;
@@ -82,6 +83,7 @@ type RecordForm = {
   awardGrade?: string;
   contestStage?: string;
   contestAward?: string;
+  awardDivision?: string;
 };
 export default function TeamSpaceClient() {
   const [identity, setIdentity] = useState<TeamIdentity>();
@@ -115,26 +117,23 @@ export default function TeamSpaceClient() {
   useEffect(() => {
     teamApi<TeamIdentity>("/me")
       .then(setIdentity)
-      .catch((e) => setAccessError(teamError(e)))
-      .finally(() => setLoading(false));
+      .catch((e) => setAccessError(teamError(e)));
   }, []);
-  const load = useCallback(async () => {
+  const load = useCallback((signal?: AbortSignal) => {
     if (!identity) return;
-    setLoading(true);
-    try {
-      const r = await teamApi<{ items: Entry[]; total: number }>(
-        `/records?scope=${tab}&page=${page}`,
-      );
-      setItems(r.items);
-      setTotal(r.total);
-    } catch (e) {
-      message.error(teamError(e));
-    } finally {
-      setLoading(false);
-    }
+    return teamApi<{ items: Entry[]; total: number }>(`/records?scope=${tab}&page=${page}`)
+      .then(r => {
+        if (signal?.aborted) return;
+        setItems(r.items);
+        setTotal(r.total);
+      })
+      .catch(e => { if (!signal?.aborted) message.error(teamError(e)); })
+      .finally(() => { if (!signal?.aborted) setLoading(false); });
   }, [identity, tab, page]);
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
   const edit = (entry?: Entry, batch = false) => {
     form.resetFields();
@@ -157,6 +156,7 @@ export default function TeamSpaceClient() {
             awardGrade: entry.award_grade,
             contestStage: entry.contest_stage,
             contestAward: entry.contest_award,
+            awardDivision: entry.award_division,
             sourceUrl: entry.source_url,
             notes: entry.notes,
           }
@@ -260,6 +260,7 @@ export default function TeamSpaceClient() {
                 <Tabs
                   activeKey={tab}
                   onChange={(v) => {
+                    if (v !== tab || page !== 1) setLoading(true);
                     setTab(v);
                     setPage(1);
                   }}
@@ -338,6 +339,7 @@ export default function TeamSpaceClient() {
                           <div>
                             {r.family && <Tag>{r.family}</Tag>}
                             {r.contest_stage && <Tag>{contestStageLabels[r.contest_stage] || r.contest_stage}</Tag>}
+                            {r.award_division && <Tag>{r.award_division}</Tag>}
                             {r.team_name}
                           </div>
                         </>
@@ -421,7 +423,7 @@ export default function TeamSpaceClient() {
                   pageSize={50}
                   total={total}
                   showSizeChanger={false}
-                  onChange={setPage}
+                  onChange={next => { if (next !== page) setLoading(true); setPage(next); }}
                 />
               </Card>
             </>
@@ -465,7 +467,7 @@ export default function TeamSpaceClient() {
                 rules={[{ required: true }]}
               >
                 <Select
-                  onChange={() => form.setFieldsValue({ contestStage: undefined, awardLevel: undefined, awardGrade: undefined, contestAward: undefined })}
+                  onChange={() => form.setFieldsValue({ contestStage: undefined, awardLevel: undefined, awardGrade: undefined, contestAward: undefined, awardDivision: undefined })}
                   options={
                     roster
                       ? familyOptions.filter((x) =>
@@ -532,6 +534,13 @@ export default function TeamSpaceClient() {
                     {awardStages(family).length > 0 && <Form.Item name="contestStage" label="赛事阶段" rules={[{ required: true, message: '请选择赛事阶段' }]}>
                       <Select options={awardStages(family)} placeholder="选择赛事阶段" />
                     </Form.Item>}
+                    {(family === '蓝桥杯' || family === '天梯赛') && (
+                      <Form.Item name="awardDivision" label={family === '蓝桥杯' ? '参赛组别' : '奖项类别'}
+                        rules={[{ required: true, message: family === '蓝桥杯' ? '请选择参赛组别' : '请选择奖项类别' }]}>
+                        <Select options={(family === '蓝桥杯' ? ['A组', 'B组', 'C组', '研究生组', '其他组别'] : ['个人奖', '团体奖', '高校奖'])
+                          .map(value => ({ value, label: value }))} />
+                      </Form.Item>
+                    )}
                     {isXcpc && <Form.Item name="contestAward" label="赛事奖项" rules={[{ required: true, message: '请选择赛事原始奖项' }]}>
                       <Select options={xcpcAwards.map(value => ({ value, label: value }))} placeholder="金牌、银牌、铜牌或优胜奖" />
                     </Form.Item>}

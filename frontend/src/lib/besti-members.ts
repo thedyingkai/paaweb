@@ -9,13 +9,14 @@ export const awardLevels = ['省部级', '国家级', '校级'];
 export const awardGrades = ['特等奖', '一等奖', '二等奖', '三等奖', '优秀奖'];
 export const xcpcAwardGrades: Record<string, string> = { '金牌': '一等奖', '银牌': '二等奖', '铜牌': '三等奖', '优胜奖': '优秀奖' };
 export const xcpcAwards = Object.keys(xcpcAwardGrades);
-export const contestStageLabels: Record<string, string> = { regional: '区域赛', final: '总决赛', invitational: '邀请赛', national: '国赛', provincial: '省赛' };
+export const contestStageLabels: Record<string, string> = { regional: '区域赛', final: '总决赛', invitational: '邀请赛', city: '市赛', national: '国赛', provincial: '省赛' };
 
 export function awardStages(family?: string) {
   if (family === 'ICPC' || family === 'CCPC') return [
     { value: 'regional', label: '区域赛', level: '国家级' },
     { value: 'final', label: '总决赛', level: '国家级' },
     { value: 'invitational', label: '邀请赛', level: '省部级' },
+    { value: 'city', label: '市赛', level: '省部级' },
   ];
   if (family === '蓝桥杯') return [
     { value: 'national', label: '国赛', level: '省部级' },

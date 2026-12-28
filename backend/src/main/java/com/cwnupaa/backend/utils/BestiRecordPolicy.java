@@ -21,8 +21,8 @@ public final class BestiRecordPolicy {
     public static String recognizedLevel(String family, String stage) {
         if ("ICPC".equals(family) || "CCPC".equals(family)) {
             if ("regional".equals(stage) || "final".equals(stage)) return "国家级";
-            if ("invitational".equals(stage)) return "省部级";
-            throw new IllegalArgumentException("请选择区域赛、总决赛或邀请赛");
+            if ("invitational".equals(stage) || "city".equals(stage)) return "省部级";
+            throw new IllegalArgumentException("请选择区域赛、总决赛、邀请赛或市赛");
         }
         if ("蓝桥杯".equals(family)) {
             if ("national".equals(stage)) return "省部级";

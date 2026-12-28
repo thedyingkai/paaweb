@@ -2,8 +2,13 @@ package com.cwnupaa.backend.entity;
 
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
+import com.cwnupaa.backend.vo.CompetitionPoint;
+import java.util.ArrayList;
+import java.util.List;
 
-@TableName("rating_composition")
+@TableName(autoResultMap = true, value = "rating_composition")
 public class RatingComposition {
     @TableId
     private Long userId;
@@ -11,6 +16,11 @@ public class RatingComposition {
     private Integer ratingCertificate;
     private Integer ratingPractice;
     private Integer ratingAll;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<CompetitionPoint> competitionDetails = new ArrayList<>();
+
+    public List<CompetitionPoint> getCompetitionDetails() { return competitionDetails; }
+    public void setCompetitionDetails(List<CompetitionPoint> details) { competitionDetails = details; }
 
     public Long getUserId() {
         return userId;

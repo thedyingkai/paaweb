@@ -22,6 +22,7 @@ services:
       - ./SQL/migration_besti_result_boards.sql:/docker-entrypoint-initdb.d/11-besti-result-boards.sql:ro
       - ./SQL/migration_besti_team_planner.sql:/docker-entrypoint-initdb.d/12-besti-team-planner.sql:ro
       - ./SQL/migration_besti_selection.sql:/docker-entrypoint-initdb.d/13-besti-selection.sql:ro
+      - ./SQL/migration_besti_competition_points.sql:/docker-entrypoint-initdb.d/14-besti-competition-points.sql:ro
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
