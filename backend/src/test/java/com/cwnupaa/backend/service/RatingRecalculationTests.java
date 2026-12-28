@@ -57,16 +57,16 @@ class RatingRecalculationTests {
     @Test void noTermsCalculatesAwardsAndPracticeWithoutCreatingFakeTermsAndIsIdempotent() {
         awards(award(date,700),award(date,700));practice(date);
         service.refreshAllRatings();service.refreshAllRatings();
-        assertThat(saved.get(2L).getRatingAll()).isEqualTo(760);
+        assertThat(saved.get(2L).getRatingAll()).isEqualTo(850);
         assertThat(saved.get(2L).getRatingCertificate()).isEqualTo(700);
-        assertThat(saved.get(2L).getRatingPractice()).isEqualTo(60);
+        assertThat(saved.get(2L).getRatingPractice()).isEqualTo(150);
         assertThat(snapshots).isEmpty();
         verify(get(TermMapper.class,"termMapper"),never()).insert(any(Term.class));
     }
     @Test void revokedAwardsAreRemovedOnRecalculationAndFutureAwardsAreNotCredited() {
         awards(award(date,700),award(LocalDate.now().plusDays(1),999));practice(date);
-        service.refreshAllRatings();assertThat(saved.get(2L).getRatingAll()).isEqualTo(760);
-        awards();service.refreshAllRatings();assertThat(saved.get(2L).getRatingAll()).isEqualTo(60);
+        service.refreshAllRatings();assertThat(saved.get(2L).getRatingAll()).isEqualTo(850);
+        awards();service.refreshAllRatings();assertThat(saved.get(2L).getRatingAll()).isEqualTo(150);
     }
     @Test void configuredTermsAccumulateWithoutDecayAndDoNotRepeatAwardsAcrossTerms() {
         int year=LocalDate.now().getYear()-1;
@@ -75,14 +75,25 @@ class RatingRecalculationTests {
         var first=LocalDate.of(year,3,1);var second=LocalDate.of(year,8,1);
         awards(award(first,700),award(second,400));practice(first);
         service.refreshAllRatings();
-        assertThat(snapshots.get(1L).getRatingAll()).isEqualTo(760);
+        assertThat(snapshots.get(1L).getRatingAll()).isEqualTo(850);
         assertThat(snapshots.get(2L).getRatingCertificate()).isEqualTo(1100);
-        assertThat(saved.get(2L).getRatingAll()).isEqualTo(1160);
+        assertThat(saved.get(2L).getRatingAll()).isEqualTo(1250);
+    }
+    @Test void personalAndSelectionLedgersUseTheSamePracticeCoefficient() {
+        practice(date);
+        awards(award(date,700));
+        service.refreshAllRatings();
+        var personal = saved.get(2L);
+        var selection = service.scoresAt(date.atTime(23,59)).get(2L);
+        assertThat(selection.getRatingPractice()).isEqualTo(150).isEqualTo(personal.getRatingPractice());
+        assertThat(selection.getRatingAll()).isEqualTo(850).isEqualTo(personal.getRatingAll());
+        assertThat(service.scoresAt(date.minusDays(1).atTime(23,59)).get(2L).getRatingAll()).isZero();
     }
     @Test void noTrainingOrConsolationAndSingleRounding() {
         assertThat(RatingService.practicePoints(0)).isZero();
-        assertThat(RatingService.practicePoints(2)).isEqualTo(28);
-        assertThat(RatingService.practicePoints(7)).isEqualTo(53);
+        assertThat(RatingService.practicePoints(2)).isEqualTo(71);
+        assertThat(RatingService.practicePoints(7)).isEqualTo(132);
+        assertThat(RatingService.practicePoints(1000)).isEqualTo(1581);
         assertThat(MemberAwardRatingService.excluded("牛客暑假多校第1场")).isTrue();
         assertThat(MemberAwardRatingService.excluded("2027 牛客寒假算法基础集训营")).isTrue();
         assertThat(MemberAwardRatingService.excluded("优胜奖")).isTrue();

@@ -256,7 +256,7 @@ const RankPageClient = () => {
           <details className="rank-formula" style={{ width: 'min(1120px, 100%)', margin: '0 auto 24px', padding: '0 10px', lineHeight: 1.9 }}>
             <summary style={{cursor:'pointer'}}>个人积分怎么算？</summary>
             <div>个人积分 = 刷题分 + 核验奖项分 + 比赛分。各项累计，不按学期衰减。普通线上训练赛成绩和奖项不加分。</div>
-            <div>刷题分 = 20 × √累计有效题数，四舍五入。只算本人绑定账号通过的题，同题、镜像题去重，队友共享题不计。</div>
+            <div>刷题分 = 50 × √累计有效题数，四舍五入。只算本人绑定账号通过的题，同题、镜像题去重，队友共享题不计。</div>
             <div>排除洛谷入门档和明确标为入门、基础语法的题。缺少难度时用同题资料和标签核对，其余有效题每题计 1 道。</div>
           </details>
         )}

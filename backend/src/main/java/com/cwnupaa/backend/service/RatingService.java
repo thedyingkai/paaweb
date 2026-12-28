@@ -161,7 +161,7 @@ public class RatingService {
     }
 
     public static int practicePoints(long solved) {
-        return (int)Math.round(20 * Math.sqrt(solved));
+        return (int)Math.round(50 * Math.sqrt(solved));
     }
 
     private static boolean occurred(LocalDate day, LocalDateTime fallback, LocalDateTime cutoff) {

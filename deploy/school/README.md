@@ -12,17 +12,17 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261228-besti-r55 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261228-besti-r56 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261228-besti-r57 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261228-besti-r57 frontend
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
 
 构建时请核对镜像标签与本目录下的 `docker-compose.override.yml` 一致。同一批发布的前后端版本号可以不同。
 
-## 管理办法和计分（r54–55）
+## 管理办法和计分（r57）
 
-当前规则取代下方历次升级记录中的刷题计分、队友共享计分和学期折算说明。个人积分为本人刷题、核验奖项和比赛分之和，按截至相应日期的有效记录累计。刷题分取 round(20 × √有效题数)。站内统计中心仍可展示分享记录，积分只读已绑定的本人账号。洛谷镜像题与对应 CF、AtCoder 题去重，QOJ 和 UCup 共用题号。排除洛谷入门档及明确的基础语法、入门题。缺失难度时参考同题元数据和标签，无明确入门证据按一道计。普通线上训练不计比赛与奖项分。
+当前规则取代下方历次升级记录中的刷题计分、队友共享计分和学期折算说明。个人积分为本人刷题、核验奖项和比赛分之和，按截至相应日期的有效记录累计。个人榜和邀请赛选站统一采用 round(50 × √有效题数) 计算刷题分，已封存的选站结果不重算。站内统计中心仍可展示分享记录，积分只读已绑定的本人账号。洛谷镜像题与对应 CF、AtCoder 题去重，QOJ 和 UCup 共用题号。排除洛谷入门档及明确的基础语法、入门题。缺失难度时参考同题元数据和标签，无明确入门证据按一道计。普通线上训练不计比赛与奖项分。
 
 在「公告」发布管理办法全文和原件。队内文件由授权维护人员在非公开环境将原 PDF 字节以参数化方式写入 besti_internal_document.original_pdf，kind 为 reimbursement，核对原件哈希。不要放入公开附件库、静态目录或仓库。交流区仅向在任校队成员显示入口，每次请求都重新核实名册。备份含非公开资料，按数据库同等权限保存。
 
