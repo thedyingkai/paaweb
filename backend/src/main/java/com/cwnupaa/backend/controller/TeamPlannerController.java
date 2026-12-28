@@ -115,6 +115,22 @@ public class TeamPlannerController {
         check((row==null?0:((Number)row.get("version")).intValue())==version,CONFLICT,"记录已更新，请刷新后重试");
     }
 
+    // The owner sees the same season rosters as the planner, without private notes or entries.
+    @GetMapping("/mine")
+    public ResponseEntity<Result<?>> mine(HttpServletRequest request) {
+        Access a=access(request);
+        var teams=db.queryForList("""
+            SELECT id,season,kind,name,captain_name,first_name,second_name,
+                   coalesce(captain=?,false) AS leader
+            FROM besti_plan_team
+            WHERE ? IN (captain,first_id,second_id)
+            ORDER BY season DESC, CASE kind WHEN 'invite' THEN 1 WHEN 'summer' THEN 2
+                                          WHEN 'online' THEN 3 WHEN 'regional' THEN 4 END,id
+            """,a.id(),a.id());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).varyBy("Cookie")
+            .body(Result.success(Map.of("me",a.id(),"teams",teams)));
+    }
+
     @GetMapping
     public ResponseEntity<Result<?>> view(HttpServletRequest request,@RequestParam int season) {
         Access a=access(request);

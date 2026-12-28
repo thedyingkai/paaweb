@@ -45,6 +45,8 @@ class TeamPlannerControllerTests {
         assertEquals(401, assertThrows(ResponseStatusException.class,
             ()->app.view(new MockHttpServletRequest(),2026)).getStatusCode().value());
         assertEquals(403, assertThrows(ResponseStatusException.class,()->app.view(as(12),2026)).getStatusCode().value());
+        assertEquals(401, assertThrows(ResponseStatusException.class,()->app.mine(new MockHttpServletRequest())).getStatusCode().value());
+        assertEquals(403, assertThrows(ResponseStatusException.class,()->app.mine(as(12))).getStatusCode().value());
         assertThrows(ResponseStatusException.class,()->app.image(as(12),UUID.randomUUID()));
         assertThrows(ResponseStatusException.class,()->app.team(as(12),null));
         assertThrows(ResponseStatusException.class,()->app.mark(as(12),null,null));
@@ -119,6 +121,24 @@ class TeamPlannerControllerTests {
             var team=new Team(null,0,2026,"summer","测试队","Test",2L,3L,null,true,"");
             assertThrows(ResponseStatusException.class,()->app.team(as(4),team));
             long id=(Long)app.team(as(2),team).getData();
+            java.util.function.LongFunction<List<?>> mine=userId->{
+                var response=app.mine(as(userId));
+                assertTrue(response.getHeaders().getCacheControl().contains("no-store"));
+                Map<?,?> result=(Map<?,?>)response.getBody().getData();
+                assertEquals(userId,result.get("me"));
+                return (List<?>)result.get("teams");
+            };
+            assertTrue(mine.apply(1).isEmpty()); // even managers see only their own teams here
+            var captain=(Map<?,?>)mine.apply(2).getFirst();
+            assertEquals(id,captain.get("id"));
+            assertEquals(true,captain.get("leader"));
+            assertEquals("成员3",captain.get("first_name"));
+            assertFalse(captain.containsKey("note"));
+            var teammate=(Map<?,?>)mine.apply(3).getFirst();
+            assertEquals(false,teammate.get("leader"));
+            assertEquals("summer",teammate.get("kind"));
+            assertEquals(2026,((Number)teammate.get("season")).intValue());
+            assertTrue(mine.apply(4).isEmpty());
             db.update("UPDATE besti_plan_team SET series_rank=123 WHERE id=?",id);
             var summer=(Map<?,?>)app.view(as(2),2026).getBody().getData();
             var earlier=(Map<?,?>)app.view(as(2),2025).getBody().getData();
@@ -128,8 +148,10 @@ class TeamPlannerControllerTests {
             assertTrue(((List<?>)earlier.get("signups")).isEmpty());
             assertThrows(ResponseStatusException.class,()->app.team(as(2),team));
             app.change(as(4),id,"enter",1);
+            assertEquals(id,((Map<?,?>)mine.apply(4).getFirst()).get("id"));
             assertThrows(ResponseStatusException.class,()->app.change(as(4),id,"leave",1));
             app.change(as(4),id,"leave",2);
+            assertTrue(mine.apply(4).isEmpty());
             var round=new Round(null,0,2026,"summer","附加场",null,null,false,null);
             assertThrows(ResponseStatusException.class,()->app.round(as(2),round));
             long r=(Long)app.round(as(1),round).getData();
@@ -156,6 +178,8 @@ class TeamPlannerControllerTests {
             app.mark(as(2),new Mark(r,id,null,1,"",null,"","","",false),null);
             app.delete(as(1),"rounds",r,1);
             app.delete(as(2),"teams",id,3);
+            assertTrue(mine.apply(2).isEmpty());
+            assertTrue(mine.apply(3).isEmpty());
             long invite=(Long)app.team(as(2),new Team(null,0,2026,"invite","测试队","",2L,3L,null,false,"")).getData();
             long vp=(Long)app.round(as(1),new Round(null,0,2026,"invite","训练",java.time.LocalDate.of(2026,4,11),null,true,null)).getData();
             long contest=(Long)app.round(as(1),new Round(null,0,2026,"invite","比赛",null,null,false,null)).getData();

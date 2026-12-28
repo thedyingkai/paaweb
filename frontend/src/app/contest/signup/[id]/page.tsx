@@ -43,6 +43,7 @@ import ActivityLayout from '../../ContestNav';
 import MarkdownContent from '../../../components/content/MarkdownContent';
 import { ArchivedResultLinks } from '../../results/ArchivedResults';
 import SignupIdPhoto from './SignupIdPhoto';
+import EventTeams from '../EventTeams';
 
 const { Title } = Typography;
 
@@ -113,6 +114,7 @@ export default function SignupDetailPage() {
   const [signupInfo, setSignupInfo] = useState<Record<string, unknown> | null>(null);
   const [myTeams, setMyTeams] = useState<Record<string, unknown>[]>([]);
   const [signupOpen, setSignupOpen] = useState(false);
+  const [manageTeams, setManageTeams] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewData, setPreviewData] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -164,7 +166,7 @@ export default function SignupDetailPage() {
     if (data?.isTeam === 1) {
       const res = await axios.get('/api/team/my-teams');
       const teams = (res.data.data || []).filter((team: Record<string, unknown>) => Number(team.leaderId) === Number(user.userId));
-      if (!teams.length) return Modal.warning({ title: '需要创建队伍', content: '本场比赛为团队赛，您需要作为队长创建一个队伍才能报名。' });
+      if (!teams.length) return setManageTeams(true);
       setMyTeams(teams);
     }
     setSignupOpen(true);
@@ -317,6 +319,9 @@ export default function SignupDetailPage() {
               <Divider style={{ margin: '24px 0' }} />
               
               <div className="signup-action-zone">
+                {user?.accountStatus === 'normal' && data.isTeam === 1 && !squad && canSignup && !signed && (
+                  <Button onClick={() => setManageTeams(true)} style={{ marginInlineEnd: 8 }}>管理参赛队伍</Button>
+                )}
                 {!user ? <Button className="bits-primary-button" onClick={() => router.push('/login')}>{data.signupMode === 'roster' ? '登录查看本人参赛信息' : '请登录后报名'}</Button> : signed ? (
                   <Result
                     status="success"
@@ -364,6 +369,13 @@ export default function SignupDetailPage() {
           )}
         </Skeleton>
       </section>
+      {user?.userId && data?.isTeam === 1 && !squad && canSignup && !signed && (
+        <Modal title={data.name} open={manageTeams} onCancel={() => setManageTeams(false)}
+          width={720} footer={null} destroyOnHidden>
+          <p>队长创建队伍，队员确认邀请后，由队长提交报名。</p>
+          <EventTeams key={user.userId} userId={Number(user.userId)} allowCreate />
+        </Modal>
+      )}
       <Modal title="填写报名信息" open={signupOpen} onCancel={() => setSignupOpen(false)} onOk={previewSignup} confirmLoading={submitting} okText="预览报名">
         <Form form={form} layout="vertical">
           {data?.isTeam === 1 && <Form.Item name="teamId" label="参赛队伍" rules={[{ required: true }]}><Select options={myTeams.map(team => ({ value: team.teamId as number, label: String(team.teamName) }))} /></Form.Item>}

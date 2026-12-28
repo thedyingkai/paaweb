@@ -33,16 +33,9 @@ import { teamApi, teamError } from "@/lib/besti";
 import { SeasonLineups, useSeasonArchive } from "./SeasonArchive";
 import { CampList, campRosters, type RosterSeat } from "./CampList";
 import SelectionPanel from "./SelectionPanel";
+import { categories, lineupNames, plannerUrl, seasonLabel, type Kind } from "./teams";
 import "./planner.css";
 
-const categories = {
-  winter: "牛客寒假",
-  invite: "邀请赛 / 市赛",
-  summer: "牛客暑假多校",
-  online: "网络赛",
-  regional: "区域赛",
-};
-type Kind = keyof typeof categories;
 type Person = { id: number; name: string; captain: boolean };
 type Team = {
   id: number;
@@ -165,7 +158,6 @@ const dateText = (r: Round) =>
         ? " – " + r.ends.slice(5).replace("-", ".")
         : "")
     : "日期待定";
-const seasonLabel = (y: number) => y + " – " + (y + 1) + " 赛季";
 const stateLabel = (state: string, vp: boolean) =>
   vp && state === "skip" ? "未参加" : states[state];
 const statusText = (mark: Mark, vp: boolean) =>
@@ -291,6 +283,7 @@ export default function Planner() {
           const selected = params.get("tab") as Kind;
           const hasTab = Object.hasOwn(categories, selected);
           if (hasTab) setKind(selected);
+          setMine(params.get("mine") === "1");
           setVp((selected === "invite" || selected === "regional") && params.get("view") === "vp");
           setSelection(selected === "invite" && params.get("view") === "selection");
           const next = b.schedule.upcoming.find(
@@ -380,7 +373,7 @@ export default function Planner() {
     window.history.replaceState(
       null,
       "",
-      "/team-planner?season=" + y + "&tab=" + k + (scores ? "&view=selection" : practice ? "&view=vp" : ""),
+      plannerUrl(y, k, mine && k === kind && y === season, scores ? "selection" : practice ? "vp" : undefined),
     );
   }
   async function save(path: string, data?: unknown, method = "POST") {
@@ -665,7 +658,11 @@ export default function Planner() {
                 />
                 <Checkbox
                   checked={mine}
-                  onChange={(e) => setMine(e.target.checked)}
+                  onChange={(e) => {
+                    setMine(e.target.checked);
+                    window.history.replaceState(null, "", plannerUrl(season, kind, e.target.checked,
+                      showScores ? "selection" : showPractice ? "vp" : undefined));
+                  }}
                 >
                   只看我的
                 </Checkbox>
@@ -1017,13 +1014,7 @@ export default function Planner() {
                                       </small>
                                     )}
                                     <small className="tp-lineup">
-                                      {[
-                                        t.captain_name,
-                                        t.first_name,
-                                        t.second_name,
-                                      ]
-                                        .filter(Boolean)
-                                        .join(" · ")}
+                                      {lineupNames(t)}
                                     </small>
                                     {showPractice && t.training && (
                                       <small className="tp-vp-progress">

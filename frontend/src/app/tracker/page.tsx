@@ -510,7 +510,7 @@ export default function TrackerPage() {
     <Card variant="borderless" style={{ height: '100%', boxShadow: 'none', background: 'transparent' }} styles={{ body: { padding: 0 } }}>
       <div className="tracker-sidebar-block">
         <Title level={5} style={{ marginBottom: 12 }}>已绑定账号</Title>
-        <p style={{ fontSize: 12, color: '#666' }}>自动合并本人及已确认队友的通过题目，重复题目只计一次。在个人主页「团队」中组队。</p>
+        <p style={{ fontSize: 12, color: '#666' }}>本人和已确认组队的队友通过同一道题时，只统计一次。</p>
         <div style={{ marginBottom: 10, fontSize: 12, color: '#999' }}>请勾选需要同步的平台：</div>
         <List size="small" split={false}>
           {[

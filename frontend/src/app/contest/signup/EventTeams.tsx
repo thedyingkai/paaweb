@@ -53,11 +53,13 @@ interface Team {
 
 type UserProfile = UserSearchResult;
 
-interface TeamManagerProps {
+interface EventTeamsProps {
   userId: number;
+  allowCreate?: boolean;
 }
 
-const TeamManager = ({ userId }: TeamManagerProps) => {
+// Public team events require accepted invitations before the captain may submit a signup.
+const EventTeams = ({ userId, allowCreate = false }: EventTeamsProps) => {
   const [teams, setTeams] = useState<Team[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -222,6 +224,8 @@ const TeamManager = ({ userId }: TeamManagerProps) => {
     }
   };
 
+  if (!isOwnProfile || (!allowCreate && !teams.length)) return null;
+
   return (
     <div className="team-manager">
       {isOwnProfile && pendingTeams.length > 0 && (
@@ -249,14 +253,14 @@ const TeamManager = ({ userId }: TeamManagerProps) => {
         </div>
       )}
 
-      <div className="panel-title-row">
-        <strong>队伍列表</strong>
-        {isOwnProfile && (
+      {(allowCreate || joinedTeams.length > 0) && <div className="panel-title-row">
+        <strong>公开赛事队伍</strong>
+        {allowCreate && (
           <Button className="bits-primary-button" icon={<PlusOutlined />} onClick={() => ensureNormalAccount() && setCreateOpen(true)}>
-            创建新队伍
+            创建参赛队伍
           </Button>
         )}
-      </div>
+      </div>}
 
       {joinedTeams.length ? (
         <List
@@ -309,14 +313,14 @@ const TeamManager = ({ userId }: TeamManagerProps) => {
             );
           }}
         />
-      ) : <Empty description="暂无队伍" />}
+      ) : allowCreate && !pendingTeams.length ? <Empty description="暂无公开赛事队伍" /> : null}
 
-      <Modal title="创建新队伍" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={() => createForm.submit()} destroyOnHidden>
+      {allowCreate && <Modal title="创建参赛队伍" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={() => createForm.submit()} destroyOnHidden>
         <Form form={createForm} onFinish={handleCreateTeam} layout="vertical">
           <Form.Item name="teamName" label="队伍名称" rules={[{ required: true, message: '请输入队伍名称' }]}><Input className="bits-input" /></Form.Item>
           <Form.Item name="introduce" label="队伍宣言"><Input.TextArea className="bits-input" rows={3} /></Form.Item>
         </Form>
-      </Modal>
+      </Modal>}
 
       <Modal title="编辑队伍信息" open={editOpen} onCancel={() => setEditOpen(false)} onOk={() => editForm.submit()} destroyOnHidden>
         <Form form={editForm} onFinish={handleUpdateTeam} layout="vertical">
@@ -362,4 +366,4 @@ const TeamManager = ({ userId }: TeamManagerProps) => {
   );
 };
 
-export default TeamManager;
+export default EventTeams;

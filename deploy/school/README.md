@@ -12,13 +12,19 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261229-besti-r59 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261229-besti-r59 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261229-besti-r60 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261229-besti-r60 frontend
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
 
 构建时请核对镜像标签与本目录下的 `docker-compose.override.yml` 一致。同一批发布的前后端版本号可以不同。
+
+## 个人主页与校队组队（r60）
+
+从 r59 升级无需迁移。个人主页的「我的队伍」通过 `/api/team-space/planner/mine` 按登录账号读取各赛季的校队队伍。点击队伍进入对应赛季和类别的「组队与报名」，默认勾选「只看我的」。创建、编辑、加入和退出均使用校队原有流程。
+
+公开团队赛在赛事报名页管理队伍，已有队伍和待确认邀请仍可从本人主页处理。校队阵容不会自动产生公开赛事报名、证件照访问权限或刷题共享关系。
 
 ## 参赛档案与首场保护分（r59）
 

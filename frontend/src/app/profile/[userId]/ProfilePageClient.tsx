@@ -5,7 +5,6 @@ import {
   Avatar,
   Button,
   Card,
-  Empty,
   Skeleton,
   Space,
   Statistic,
@@ -33,7 +32,7 @@ import { useEffect, useMemo, useState } from 'react';
 import SiteHeader from '../../components/SiteHeader';
 import EditProfileModal from './EditProfileModal';
 import ProfileDataAnalysis from './ProfileDataAnalysis';
-import TeamManager from './TeamManager';
+import ProfileTeams from './ProfileTeams';
 import MemberRecordSummary from '../../components/MemberRecordSummary';
 import type { RatingHistoryItem } from '@/lib/competition-points';
 import { PersonalResults } from '../../contest/results/ArchivedResults';
@@ -284,13 +283,12 @@ const ProfilePageClient = ({ userId }: ProfilePageClientProps) => {
                       label: <span><HistoryOutlined /> 经历</span>,
                       children: <MemberRecordSummary userId={userId} isOwnProfile={isOwnProfile} variant="experience" />
                     },
-                    {
+                    ...(isOwnProfile ? [{
                       key: 'team',
-                      label: <span><TeamOutlined /> 团队</span>,
-                      children: isOwnProfile
-                        ? <TeamManager userId={Number(user.userId)} />
-                        : <Empty description="团队管理信息仅本人可见" />
-                    }
+                      label: <span><TeamOutlined /> 我的队伍</span>,
+                      destroyOnHidden: true,
+                      children: <ProfileTeams key={userId} userId={Number(user.userId)} />
+                    }] : [])
                   ]}
                 />
               </section>
