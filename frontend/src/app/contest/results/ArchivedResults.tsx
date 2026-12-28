@@ -16,7 +16,7 @@ interface Standing {
   official: boolean; rank: number | null; allRank?: number; solved?: number;
   penalty?: number; points?: number; awards?: string[]; problemScores?: (number | null)[];
 }
-interface PersonalResult { board: Board; result: Standing }
+interface PersonalResult { board: Board | { slug: string; title: string; date: string; format: 'award' }; result: Standing }
 
 function useArchive<T>(path: string) {
   const [state, setState] = useState<{path: string; data?: T; failed?: boolean}>();
@@ -74,14 +74,17 @@ export function PersonalResults({userId}: {userId:string}) {
   if (!response?.data) return <Skeleton active />;
   if (!response.data.length) return <Empty description="暂无已关联的比赛成绩" />;
   return <Table size="small" rowKey={item => item.board.slug + '/' + item.result.key} dataSource={response.data}
-    pagination={false} scroll={{x:590}} columns={[
-      {title:'比赛', render:(_, item) => hasLocalStandings(item.board) || item.board.slug.startsWith('history-')
+    pagination={false} scroll={{x:680}} columns={[
+      {title:'比赛', render:(_, item) => item.board.format !== 'award' && (hasLocalStandings(item.board) || item.board.slug.startsWith('history-'))
         ? <a href={link(item.board.slug, item.board.format)}>{item.board.title}</a>
         : item.board.title},
-      {title:'日期',render:(_, item) => item.board.date},
-      {title:'名次',render:(_, item) => rank(item.result)},
-      {title:'成绩',render:(_, item) => item.board.format === 'ioi' ? `${item.result.points} 分` : `${item.result.solved} 题 · 罚时 ${item.result.penalty}`},
-      {title:'赛事结果',render:(_, item) => awards(item.result)}
+      {title:'日期',width:105,render:(_, item) => item.board.date || '—'},
+      {title:'名次',width:62,render:(_, item) => rank(item.result)},
+      {title:'成绩',width:134,render:(_, {board, result}) => {
+        if (board.format !== 'xcpc') return result.points == null ? '—' : `${result.points} 分`;
+        return [result.solved != null && `${result.solved} 题`, result.penalty != null && `罚时 ${result.penalty}`].filter(Boolean).join(' · ') || '—';
+      }},
+      {title:'赛事结果',width:147,render:(_, item) => awards(item.result)}
     ]} />;
 }
 

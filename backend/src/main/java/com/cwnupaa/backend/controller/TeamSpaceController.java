@@ -144,7 +144,9 @@ public class TeamSpaceController {
     private int page(int page) { return Math.max(1,Math.min(page,100000)); }
 
     private String result(MemberRecord r) {
-        return "award".equals(r.kind()) ? r.awardLevel() + r.awardGrade() : text(r.result(),100,false);
+        if (!"award".equals(r.kind())) return text(r.result(),100,false);
+        if (BestiRecordPolicy.isXcpc(r.family())) return contestAward(r);
+        return BestiRecordPolicy.competitionAward(r.family(), r.contestStage(), r.awardDivision(), r.awardLevel(), r.awardGrade());
     }
     private String awardLevel(MemberRecord r) { return "award".equals(r.kind()) ? r.awardLevel() : null; }
     private String awardGrade(MemberRecord r) { return "award".equals(r.kind()) ? r.awardGrade() : null; }
@@ -155,6 +157,7 @@ public class TeamSpaceController {
     private String contestAward(MemberRecord r) { return "award".equals(r.kind()) && BestiRecordPolicy.isXcpc(r.family()) ? text(r.contestAward(),20,true) : null; }
     private List<Map<String,Object>> displayRecords(List<Map<String,Object>> records) {
         for (var r : records) {
+            if ("award".equals(r.get("kind"))) BestiRecordPolicy.displayCompetitionAward(r);
             if (!"position".equals(r.get("kind"))) continue;
             LocalDate start = r.get("start_date") == null ? null : LocalDate.parse(r.get("start_date").toString());
             LocalDate end = r.get("end_date") == null ? null : LocalDate.parse(r.get("end_date").toString());
@@ -200,7 +203,7 @@ public class TeamSpaceController {
             + "FROM besti_member_record r JOIN users u ON u.user_id=r.user_id WHERE "
             + BestiRecordPolicy.COUNTED_AWARD_SQL + " AND " + where,args.toArray());
         args.add((page(page)-1)*50);
-        var items=db.queryForList("SELECT r.id,r.user_id,u.user_name AS owner_name,r.kind,r.family,r.title,r.organization,r.result,r.award_level,r.award_grade,r.contest_stage,r.contest_award,r.team_name,r.start_date,r.end_date,r.source_url,r.history_link_id,r.is_starred FROM besti_member_record r JOIN users u ON u.user_id=r.user_id WHERE "+where+" ORDER BY r.start_date DESC NULLS LAST,r.id DESC LIMIT 50 OFFSET ?",args.toArray());
+        var items=db.queryForList("SELECT r.id,r.user_id,u.user_name AS owner_name,r.kind,r.family,r.title,r.organization,r.result,r.award_level,r.award_grade,r.award_division,r.contest_stage,r.contest_award,r.team_name,r.start_date,r.end_date,r.source_url,r.history_link_id,r.is_starred FROM besti_member_record r JOIN users u ON u.user_id=r.user_id WHERE "+where+" ORDER BY r.start_date DESC NULLS LAST,r.id DESC LIMIT 50 OFFSET ?",args.toArray());
         return Result.success(Map.of("items",displayRecords(items),"positions",officialPositions(userId),"total",total,"awards",counts.get("awards"),"starred",counts.get("starred")));
     }
     public Result<?> publicRecords(Long userId,int page) { return publicRecords(userId,page,"all"); }
@@ -239,7 +242,7 @@ public class TeamSpaceController {
         require(number(existing,"user_id")==u.getUserId(),"只能修改自己的记录");
         if(existing.get("history_link_id")!=null) throw error(HttpStatus.CONFLICT,"历史战绩须由管理员在归属管理中修正，不能改写为自填奖项");
         if (r.version()==null || number(existing,"version")!=r.version()) throw error(HttpStatus.CONFLICT,"记录已更新，请刷新后再保存");
-        db.update("UPDATE besti_member_record SET kind=?,family=?,title=?,organization=?,result=?,team_name=?,start_date=?,end_date=?,source_url=?,notes=?,status='pending',review_note='',reviewed_by=NULL,version=version+1,updated_at=now(),award_level=?,award_grade=?,contest_stage=?,contest_award=?,award_division=? WHERE id=?",
+        db.update("UPDATE besti_member_record SET kind=?,family=?,title=?,organization=?,result=?,team_name=?,start_date=?,end_date=?,source_url=?,notes=?,status='pending',review_note='',reviewed_by=NULL,version=version+1,updated_at=now(),award_level=?,award_grade=?,contest_stage=?,contest_award=?,award_division=?,contest_score=NULL WHERE id=?",
             r.kind(),"position".equals(r.kind())?"":r.family(),text(r.title(),200,true),text(r.organization(),200,false),result(r),text(r.teamName(),200,false),r.startDate(),r.endDate(),text(r.sourceUrl(),1000,false),text(r.notes(),4000,false),awardLevel(r),awardGrade(r),"award".equals(r.kind())?text(r.contestStage(),30,false):null,contestAward(r),awardDivision(r),r.id());
         RatingRefreshRequested.publish(ratingEvents);
         return Result.success("已保存，等待核验");

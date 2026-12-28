@@ -18,6 +18,31 @@ public final class BestiRecordPolicy {
     // Keep the stored grade for validation. Only medals count for XCPC honors and points.
     public static final String COUNTED_AWARD_SQL = "r.kind='award' AND COALESCE(r.contest_award,'') <> '优胜奖'";
     public static boolean isXcpc(String family) { return "ICPC".equals(family) || "CCPC".equals(family); }
+
+    /** The public result is the organizer's award. School recognition is a separate accounting field. */
+    public static String competitionAward(String family, String stage, String division, String level, String grade) {
+        if (grade == null || grade.isBlank()) return "";
+        if ("蓝桥杯".equals(family)) {
+            if ("provincial".equals(stage)) return "省赛" + grade;
+            if ("national".equals(stage)) return "全国总决赛" + grade;
+        }
+        if ("天梯赛".equals(family)) {
+            String scope = "国家级".equals(level) ? "全国" : "";
+            String category = division == null ? "" : division.replaceFirst("奖$", "");
+            return scope + category + grade;
+        }
+        return grade;
+    }
+
+    public static void displayCompetitionAward(Map<String,Object> row) {
+        String grade = (String) row.get("award_grade");
+        if (grade == null || grade.isBlank()) return;
+        String medal = (String) row.get("contest_award");
+        row.put("result", medal != null && !medal.isBlank() ? medal : competitionAward(
+                (String) row.get("family"), (String) row.get("contest_stage"), (String) row.get("award_division"),
+                (String) row.get("award_level"), grade));
+    }
+
     public static String recognizedLevel(String family, String stage) {
         if ("ICPC".equals(family) || "CCPC".equals(family)) {
             if ("regional".equals(stage) || "final".equals(stage)) return "国家级";

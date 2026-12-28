@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.cwnupaa.backend.utils.BestiRecordPolicy;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -28,6 +29,52 @@ public class HistoricalResultBoards {
         this.json = json;
     }
 
+    public record IndividualAward(String uid, String title, String date, String family, String stage,
+                                  String participant, String grade, String award, Integer score) {}
+
+    /** Same verified entries for the school and profile. Never publish evidence or review notes. */
+    public List<IndividualAward> individualAwards(Long userId) {
+        String sql = """
+                SELECT DISTINCT ON (r.user_id, r.family, r.title, r.start_date, r.contest_stage, r.award_division)
+                    r.id, r.family, r.title, r.start_date, u.real_name, r.contest_stage, r.award_grade,
+                    r.award_division, r.award_level, r.contest_score
+                FROM besti_member_record r JOIN users u ON u.user_id=r.user_id
+                JOIN major m ON m.major_id=u.major_id JOIN school s ON s.school_id=m.school_id
+                JOIN university v ON v.university_id=s.university_id
+                WHERE v.university_name=? AND u.account_status='normal' AND nullif(btrim(u.real_name),'') IS NOT NULL
+                  AND r.status='verified' AND r.kind='award' AND r.history_link_id IS NULL AND NOT r.is_starred
+                  AND r.award_grade IS NOT NULL AND r.award_grade<>'优胜奖'
+                  AND coalesce(r.contest_award,'')<>'优胜奖'
+                  AND ((r.family='蓝桥杯' AND r.contest_stage IN ('national','provincial'))
+                    OR (r.family='天梯赛' AND r.award_division='个人奖' AND r.award_level='国家级'))
+                """ + (userId == null ? "" : " AND r.user_id=? ") + """
+                ORDER BY r.user_id, r.family, r.title, r.start_date, r.contest_stage, r.award_division, r.id DESC
+                """;
+        return db.query(sql, (rs, index) -> {
+            String family = rs.getString("family");
+            String stage = rs.getString("contest_stage");
+            String grade = rs.getString("award_grade");
+            String label = BestiRecordPolicy.competitionAward(family, stage, rs.getString("award_division"),
+                    rs.getString("award_level"), grade);
+            return new IndividualAward("member-" + rs.getLong("id"), rs.getString("title"),
+                    java.util.Objects.toString(rs.getDate("start_date"), ""), family,
+                    "天梯赛".equals(family) ? "individual" : stage, rs.getString("real_name"),
+                    grade, label, rs.getObject("contest_score", Integer.class));
+        }, userId == null ? new Object[]{HistoricalAwardService.SCHOOL} : new Object[]{HistoricalAwardService.SCHOOL, userId});
+    }
+
+    private JsonNode personalResult(IndividualAward award) {
+        ObjectNode item = json.createObjectNode();
+        item.putObject("board").put("slug", award.uid()).put("title", award.title())
+                .put("date", award.date()).put("format", "award");
+        var row = item.putObject("result").put("key", award.uid()).put("official", true)
+                .put("name", award.participant()).put("school", HistoricalAwardService.SCHOOL);
+        row.putNull("rank");
+        if (award.score() != null) row.put("points", award.score());
+        row.putArray("awards").add(award.award());
+        return item;
+    }
+
     public List<JsonNode> personal(long userId) {
         String query = "WITH catalog AS (" + CATALOG + ") " + """
                 SELECT c.item::text FROM catalog c
@@ -38,13 +85,14 @@ public class HistoricalResultBoards {
                        OR (c.item->'members'->>(h.member_index-1))=h.real_name)
                   AND
                 """ + HistoricalAwardService.visibleRecordSql("r");
-        return db.queryForList(query, String.class, userId).stream().map(value -> {
+        var rows = db.queryForList(query, String.class, userId).stream().map(value -> {
             JsonNode team = parse(value);
             ObjectNode item = json.createObjectNode();
             item.set("board", summary(team));
             item.set("result", standing(team));
             return (JsonNode) item;
-        }).toList();
+        });
+        return java.util.stream.Stream.concat(rows, individualAwards(userId).stream().map(this::personalResult)).toList();
     }
 
     public Optional<JsonNode> board(String uid) {

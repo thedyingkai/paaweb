@@ -143,7 +143,9 @@ export default function SelectionPanel({ season, manager, query, mine, me, refre
           </>}
         </div>)}
         <p>有效 VP {active.sessions} 场，计 {active.vp} 分。下一站累计需 {3+active.played} 场，已批准折抵 {Math.min(active.played,active.offsets)} 场。</p>
-        <p>{!ready(active)?"三名队员需全部关联账号。":active.protection?"本赛季尚未实际参加邀请赛，保留 1500 分。":"本赛季已实际参加邀请赛，首场保护分已清零。"}</p>
+        <p>{!ready(active)?"三名队员需全部关联账号。":active.protection
+          ? `首场保护 ${active.protection} 分。首次参加邀请赛的队员每人 1000 分，曾参赛的队员每人 500 分。本队本赛季首次实际出赛后清零。`
+          : "本赛季已实际参加邀请赛，首场保护分已清零。"}</p>
       </div>}
     </Modal>
     <Modal title={"核定补训 · "+applicant?.name} open={!!applicant} onCancel={()=>setApplicant(undefined)}

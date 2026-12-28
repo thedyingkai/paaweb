@@ -1,7 +1,7 @@
 import { contestResultLabel } from '../src/lib/awardCounts.ts';
 import assert from 'node:assert/strict';
 import { resultsUrl, officialStandings, competitionRows, filterCompetitions, boardCount, eventInstant } from '../src/lib/competitions.ts';
-import { isOfficialAward, isStarAward, eventFamilies } from '../src/lib/awardCounts.ts';
+import { isOfficialAward, isStarAward, eventFamilies, individualHonor, honorTotals, honorEventCount } from '../src/lib/awardCounts.ts';
 const campus = {
   eventId: 1, name: '校赛决赛', categoryName: 'DKYCPC-F 校赛', signupMode: 'roster',
   eventStart: '2026-11-28 13:00:00', eventEnd: '2026-11-28 18:00:00',
@@ -59,6 +59,32 @@ assert.equal(contestResultLabel('优胜奖', false), '优胜奖');
 assert.equal(contestResultLabel('优胜奖', true), '打星打铁');
 assert.equal(contestResultLabel('等效优胜奖'), '打星打铁');
 assert.equal(contestResultLabel('铜牌', true), '打星 · 等效铜牌');
+
+const provincial = {
+  uid: 'member-101', family: '蓝桥杯', date: '2026-04-12', stage: 'provincial',
+  title: '第十七届蓝桥杯省赛（Java 软件开发，大学B组）', participant: '选手甲', grade: '一等奖', award: '省赛一等奖',
+};
+const individual = [
+  provincial,
+  { ...provincial, uid: 'member-102', title: '第十七届蓝桥杯省赛（C/C++ 程序设计，大学B组）', participant: '选手乙' },
+  { ...provincial, uid: 'member-103', stage: 'national', title: '第十七届蓝桥杯全国总决赛', grade: '二等奖', award: '全国总决赛二等奖' },
+  { ...provincial, uid: 'member-104', family: '天梯赛', stage: 'individual', title: '天梯赛（个人奖）', award: '全国个人一等奖', score: 252 },
+].map(individualHonor);
+assert.equal(honorEventCount(individual), 3);
+assert.equal(individual[0].contestAward, '省赛一等奖');
+assert.deepEqual(individual[1].members, ['选手乙']);
+assert.equal(individual[3].score, 252);
+const totals = honorTotals([
+  ...individual,
+  { family: 'ICPC', tier: 'invitational', contestAward: '银牌', awardGrade: '二等奖' },
+  { family: 'CCPC', tier: 'regional', official: false, equivalentContestAward: '铜牌' },
+  { family: 'CCPC', tier: 'final', contestAward: '优胜奖', awardGrade: '优秀奖' },
+]);
+assert.deepEqual(totals.map(g => g.name), ['省赛 / 邀请赛', '区域赛', 'Final', '蓝桥杯国赛', '蓝桥杯省赛', '天梯赛个人国奖']);
+assert.deepEqual(totals.map(g => g.counts.map(c => c.official)), [
+  [0,1,0], [0,0,0], [0,0,0], [0,0,1,0,0], [0,2,0,0,0], [0,1,0,0,0],
+]);
+assert.equal(totals[1].counts.find(c => c.name === '铜牌').starred, 1);
 
 
 assert.equal(resultsUrl('prelim', 'ioi'), '/contest/results/prelim');

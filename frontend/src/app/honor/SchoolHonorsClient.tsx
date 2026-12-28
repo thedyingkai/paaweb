@@ -24,10 +24,10 @@ import axios from "axios";
 import Link from "next/link";
 import SiteHeader from "../components/SiteHeader";
 import HonorPhotos, { type HonorPhotoData } from "../components/HonorPhotos";
-import { awardLevels, awardGrades } from "@/lib/besti-members";
 import { officialStandings, resultsUrl } from "@/lib/competitions";
 import "./honors.css";
-import { eventFamilies, isOfficialAward, isStarAward, contestResultLabel } from "@/lib/awardCounts";
+import { eventFamilies, isOfficialAward, isStarAward, contestResultLabel, honorTotals, honorEventCount,
+  individualHonor, type IndividualAward } from "@/lib/awardCounts";
 type Source = { name: string; url: string };
 type Honor = HonorPhotoData & {
   uid: string;
@@ -42,10 +42,8 @@ type Honor = HonorPhotoData & {
   award?: string;
   contestAward?: string;
   equivalentContestAward?: string;
-  awardLevel?: string;
-  awardGrade?: string;
-  equivalentAwardLevel?: string;
-  equivalentAwardGrade?: string;
+  individual?: boolean;
+  score?: number;
   official?: boolean | null;
   rank?: number;
   officialRank?: number;
@@ -62,30 +60,25 @@ type Honor = HonorPhotoData & {
   notes?: string;
   sources?: Source[];
 };
-type Meta = {
-  updatedAt?: string;
-  coverage?: string;
-  recordCount?: number;
-  eventCount?: number;
-};
-const awardName = (r: Honor) => !isOfficialAward(r) ? '' : r.awardLevel && r.awardGrade ? r.awardLevel + r.awardGrade : r.award || '';
 const contestName = (r: Honor) => r.contestAward || r.award || '';
 const equivalentContestName = (r: Honor) => r.equivalentContestAward || r.equivalentAward || '';
 const resultName = (r: Honor) => contestResultLabel(
   r.official === false ? equivalentContestName(r) : contestName(r), r.official === false
 );
-const awardColor = (name: string) => name === '金牌' ? 'gold' : name === '银牌' ? 'blue' : name === '铜牌' ? 'orange' : 'default';
+const awardColor = (name: string) => /金牌|一等奖|特等奖/.test(name) ? 'gold' : /银牌|二等奖/.test(name) ? 'blue' : /铜牌|三等奖/.test(name) ? 'orange' : 'default';
 const tierNames: Record<string, string> = {
   regional: "区域赛",
   invitational: "邀请赛",
-  final: "总决赛",
+  final: "Final",
+  national: "国赛",
+  provincial: "省赛",
+  individual: "个人国奖",
   preliminary: "网络预选赛",
   ladies: "女生赛",
   other: "其他",
 };
 export default function SchoolHonorsClient() {
   const [records, setRecords] = useState<Honor[]>([]);
-  const [meta, setMeta] = useState<Meta>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [year, setYear] = useState("all");
@@ -93,19 +86,26 @@ export default function SchoolHonorsClient() {
   const [mode, setMode] = useState("all");
   const [keyword, setKeyword] = useState("");
   useEffect(() => {
-    Promise.all([
-      axios.get("/api/intro/honors"),
-      axios.get("/api/intro/honors_meta"),
-    ])
-      .then(([a, b]) => {
-        if (a.data.code !== 200) throw new Error(a.data.msg);
-        const parsed = JSON.parse(a.data.data?.content || "[]");
-        if (!Array.isArray(parsed)) throw new Error("成绩档案格式异常");
-        setRecords(parsed);
-        setMeta(JSON.parse(b.data.data?.content || "{}"));
-      })
-      .catch((e) => setError(e.message || "加载失败"))
-      .finally(() => setLoading(false));
+    const controller = new AbortController();
+    const config = { signal: controller.signal };
+    const teams = axios.get("/api/intro/honors", config).then(({data}) => {
+      const rows = JSON.parse(data.data?.content || "null");
+      if (data.code !== 200 || !Array.isArray(rows)) throw new Error();
+      return rows as Honor[];
+    });
+    const people = axios.get<{code: number; data: IndividualAward[]}>("/api/leaderboard/archive/individual-awards", config)
+      .then(({data}) => {
+        if (data.code !== 200 || !Array.isArray(data.data)) throw new Error();
+        return data.data.map(individualHonor);
+      });
+    Promise.allSettled([teams, people]).then(([team, person]) => {
+      if (controller.signal.aborted) return;
+      setRecords([...(team.status === 'fulfilled' ? team.value : []), ...(person.status === 'fulfilled' ? person.value : [])]);
+      const missing = [team.status === 'rejected' && 'XCPC', person.status === 'rejected' && '蓝桥杯和天梯赛'].filter(Boolean);
+      if (missing.length) setError(missing.join('、') + '成绩加载失败，统计暂不完整');
+      setLoading(false);
+    });
+    return () => controller.abort();
   }, []);
   const years = useMemo(
     () =>
@@ -115,6 +115,8 @@ export default function SchoolHonorsClient() {
     [records],
   );
   const families = useMemo(() => eventFamilies(records), [records]);
+  const totals = useMemo(() => honorTotals(records), [records]);
+  const eventCount = useMemo(() => honorEventCount(records), [records]);
   const officialAwards = useMemo(() => records.filter(isOfficialAward), [records]);
   const starAwards = useMemo(() => records.filter(isStarAward), [records]);
   const filtered = useMemo(
@@ -126,7 +128,7 @@ export default function SchoolHonorsClient() {
             (family === "all" || r.family === family) &&
             (mode === "all" || (mode === "awards" && isOfficialAward(r)) || (mode === "equivalent" && isStarAward(r))) &&
             (keyword.trim() === "" ||
-              [r.event, r.title, r.team, contestName(r), equivalentContestName(r), awardName(r), ...(r.members || [])]
+              [r.event, r.title, r.family, tierNames[r.tier || ''], r.team, resultName(r), ...(r.members || [])]
                 .join(" ")
                 .toLowerCase()
                 .includes(keyword.trim().toLowerCase())),
@@ -146,8 +148,9 @@ export default function SchoolHonorsClient() {
       "类别",
       "赛事阶段",
       "队伍",
-      "队员",
+      "参赛者",
       "赛事结果",
+      "比赛得分",
       "统计口径",
       "正式参赛",
       "总排名",
@@ -168,6 +171,7 @@ export default function SchoolHonorsClient() {
       r.team,
       r.members?.join("、"),
       resultName(r),
+      r.score,
       isOfficialAward(r) ? "正式获奖" : isStarAward(r) ? "打星等效获奖" : "参赛记录",
       r.official === true
         ? "正式"
@@ -220,33 +224,35 @@ export default function SchoolHonorsClient() {
         <div style={{ maxWidth: 1500, margin: "0 auto" }}>
           <Row className="honor-stats" gutter={[12, 12]}>
             {[
-              { label: '正式获奖（队次）', value: officialAwards.length },
+              { label: '正式获奖', value: officialAwards.length },
               { label: '打星等效获奖（队次）', value: starAwards.length },
-              { label: '收录比赛', value: meta.eventCount || 0 },
-              { label: '参赛记录（队次）', value: records.length },
+              { label: '收录比赛', value: eventCount },
+              { label: '参赛记录', value: records.length },
             ].map(item => <Col xs={12} md={6} key={item.label}><Card><Statistic title={item.label} value={item.value} /></Card></Col>)}
           </Row>
           <Card style={{ marginTop: 20 }}>
-            <table className="honor-totals" aria-label="各级别获奖数">
-              <thead><tr><th scope="col">级别</th>{awardGrades.map(grade => <th key={grade} scope="col">{grade}</th>)}</tr></thead>
-              <tbody>{awardLevels.map(level => (
-                <tr key={level}>
-                  <th scope="row">{level}</th>
-                  {awardGrades.map(grade => {
-                    const official = officialAwards.filter(r => r.awardLevel === level && r.awardGrade === grade).length;
-                    const stars = starAwards.filter(r => r.equivalentAwardLevel === level && r.equivalentAwardGrade === grade).length;
-                    return <td key={grade}><strong>{official}</strong><span style={{ color: stars ? '#1677ff' : '#94a3b8' }}>（+{stars}）</span></td>;
-                  })}
-                </tr>
-              ))}</tbody>
-            </table>
-            <p style={{ margin: '14px 0 0', color: '#52677a' }}>括号内为打星等效获奖数。</p>
+            <div className="honor-summary">
+              {['XCPC（队次）','个人赛（人次）'].map((label, i) => {
+                const group = totals.filter(t => (t.family === 'XCPC') === (i === 0));
+                const columns = group[0].counts.filter((c, index) =>
+                  !['特等奖', '优秀奖'].includes(c.name) || group.some(t => t.counts[index].official > 0));
+                return <table key={label} className="honor-totals" aria-label={label}>
+                  <thead><tr><th scope="col">{label}</th>{columns.map(c => <th key={c.name} scope="col">{c.name}</th>)}</tr></thead>
+                  <tbody>{group.map(t => <tr key={t.name}>
+                    <th scope="row">{t.name}</th>
+                    {t.counts.filter(c => columns.some(col => col.name === c.name)).map(c =>
+                      <td key={c.name}><strong>{c.official}</strong>{c.starred > 0 && <span>（+{c.starred}）</span>}</td>)}
+                  </tr>)}</tbody>
+                </table>;
+              })}
+            </div>
+            <p className="honor-note">括号内为打星等效获奖数。</p>
           </Card>
           <Alert
             style={{ margin: "24px 0" }}
             type="info"
             showIcon
-            title={meta.coverage || "根据公开榜单整理，持续补充历史成绩"}
+            title="XCPC 成绩来自公开榜单，蓝桥杯和天梯赛个人奖来自已核验的参赛档案。"
             description={
               <>
                 来源：
@@ -276,8 +282,7 @@ export default function SchoolHonorsClient() {
                 >
                   XCPCRating
                 </a>
-                。区域赛和总决赛按国家级、邀请赛按省部级统计，金银铜牌分别对应一二三等奖。打星队按奖牌线单独统计。
-                {meta.updatedAt && ` 整理日期：${meta.updatedAt}。`}
+                。
               </>
             }
           />
@@ -323,7 +328,7 @@ export default function SchoolHonorsClient() {
               <Input
                 prefix={<SearchOutlined />}
                 allowClear
-                placeholder="赛事、队伍或队员"
+                placeholder="赛事、队伍或参赛者"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 style={{ width: 250 }}
@@ -346,6 +351,7 @@ export default function SchoolHonorsClient() {
               scroll={{ x: 1100 }}
               locale={{ emptyText: <Empty description="当前筛选下暂无记录" /> }}
               expandable={{
+                rowExpandable: r => !r.individual,
                 expandedRowRender: (r) => (
                   <div>
                     {r.members && r.members.length > 0 && (
@@ -381,7 +387,7 @@ export default function SchoolHonorsClient() {
                   title: "比赛",
                   render: (_, r) => (
                     <div style={{ minWidth: 260 }}>
-                      <strong><a href={officialStandings(r.sources) || resultsUrl('history-' + r.uid)} target="_blank" rel="noopener noreferrer">{r.event || r.title}</a></strong>
+                      <strong>{r.individual ? r.title : <a href={officialStandings(r.sources) || resultsUrl('history-' + r.uid)} target="_blank" rel="noopener noreferrer">{r.event || r.title}</a>}</strong>
                       <div style={{ marginTop: 6 }}>
                         <Tag>{r.family || "校队荣誉"}</Tag>
                         {r.tier && <Tag>{tierNames[r.tier] || r.tier}</Tag>}
@@ -391,9 +397,10 @@ export default function SchoolHonorsClient() {
                   ),
                 },
                 {
-                  title: "队伍与队员",
+                  title: "队伍 / 参赛者",
+                  width: 220,
                   render: (_, r) => (
-                    <div style={{ minWidth: 200 }}>
+                    r.individual ? r.members?.join("、") : <div>
                       {r.team || "—"}
                       <div
                         style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}
@@ -410,19 +417,20 @@ export default function SchoolHonorsClient() {
                       ? <Space orientation="vertical" size={3}><Tag>打星</Tag>
                           <span style={{ fontSize: 12, color: '#64748b' }}>{r.equivalentAwardChecked ? '未达到奖牌线' : '等效奖项待核实'}</span>
                         </Space>
-                      : <Tag color={awardColor(contestName(r) || equivalentContestName(r))}>{resultName(r)}</Tag>
+                      : <Space wrap size={4}><Tag color={awardColor(contestName(r) || equivalentContestName(r))}>{resultName(r)}</Tag>
+                        {r.score != null && <span>{r.score} 分</span>}</Space>
                   ),
                 },
                 { title: '时间', dataIndex: 'date', width: 110 },
                 {
                   title: '正式排名 / 正式队伍数',
                   width: 160,
-                  render: (_, r) => r.official === false ? <span title="打星队不占正式名次">*</span> : `${r.officialRank ?? '—'} / ${r.totalOfficialTeams ?? '待核实'}`,
+                  render: (_, r) => r.individual ? '—' : r.official === false ? <span title="打星队不占正式名次">*</span> : `${r.officialRank ?? '—'} / ${r.totalOfficialTeams ?? '待核实'}`,
                 },
                 {
                   title: '全部排名 / 总队伍数',
                   width: 150,
-                  render: (_, r) => `${r.rank ?? '—'} / ${r.totalTeams ?? '待核实'}`,
+                  render: (_, r) => r.individual ? '—' : `${r.rank ?? '—'} / ${r.totalTeams ?? '待核实'}`,
                 },
               ]}
             />

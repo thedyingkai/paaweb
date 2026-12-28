@@ -1,4 +1,8 @@
 .honor-stats .ant-card { height: 100%; }
+.honor-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 440px), 1fr)); gap: 22px; }
+.honor-totals th:first-child { width: 37%; }
+.honor-totals td span { color: #1677ff; font-size: 12px; }
+.honor-note { font-size: 13px; margin: 12px 0 0; color: #52677a; }
 .honor-totals { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
 .honor-totals th, .honor-totals td { padding: 10px 8px; border-bottom: 1px solid #e9edf1; text-align: left; }
 .honor-totals thead { background: #f6f8fa; }

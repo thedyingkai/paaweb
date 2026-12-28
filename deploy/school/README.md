@@ -12,13 +12,19 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261228-besti-r58 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261228-besti-r58 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261229-besti-r59 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261229-besti-r59 frontend
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
 
 构建时请核对镜像标签与本目录下的 `docker-compose.override.yml` 一致。同一批发布的前后端版本号可以不同。
+
+## 参赛档案与首场保护分（r59）
+
+从 r58 升级前备份数据库，执行 `SQL/migration_besti_contest_score.sql`，再启动 r59。新增的 `contest_score` 可空，只记录赛事原始成绩。校队荣誉和个人比赛成绩共用已核验的蓝桥杯、天梯赛个人国奖记录，展示赛事原奖项。个人数据分析沿用排行榜的三类赛事积分。
+
+本赛季首次实际参加邀请赛前，三人队伍按队员参赛经历合计保护分。曾参加邀请赛的队员每人计 500 分，从未参加的每人计 1000 分。本队首次实际出赛后清零。已封存的选站批次不重算。
 
 ## 管理办法和计分（r58）
 

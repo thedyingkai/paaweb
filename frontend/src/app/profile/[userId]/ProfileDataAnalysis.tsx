@@ -5,6 +5,8 @@ import ReactECharts from 'echarts-for-react';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 
+import { ratingSeries, ratingValue, type RatingHistoryItem, type RatingSeries } from '@/lib/competition-points';
+
 const { Title } = Typography;
 
 interface PlatformStat {
@@ -23,37 +25,22 @@ interface DashboardData {
   maxDifficultyHeatmap?: [string, number][];
 }
 
-interface RatingHistoryItem {
-  termName?: string;
-  contestName?: string;
-  ratingAll?: number;
-  ratingContest?: number;
-  ratingCertificate?: number;
-  ratingPractice?: number;
-}
-
 interface ProfileDataAnalysisProps {
   loading?: boolean;
   dashboard: DashboardData | null;
   ratingHistory: RatingHistoryItem[];
 }
 
-const ratingNameMap: Record<string, string> = {
-  ratingAll: '总分',
-  ratingContest: '比赛',
-  ratingCertificate: '奖项',
-  ratingPractice: '刷题'
-};
-
-const ratingColorMap: Record<string, string> = {
-  ratingAll: '#1677ff',
-  ratingContest: '#fa8c16',
-  ratingCertificate: '#7c3aed',
-  ratingPractice: '#13a366'
+const ratingColorMap: Record<RatingSeries, string> = {
+  总分: '#1677ff',
+  XCPC: '#fa8c16',
+  蓝桥杯: '#7c3aed',
+  天梯赛: '#008ca3',
+  刷题: '#13a366'
 };
 
 const ProfileDataAnalysis = ({ loading, dashboard, ratingHistory }: ProfileDataAnalysisProps) => {
-  const [ratingType, setRatingType] = useState('ratingAll');
+  const [ratingType, setRatingType] = useState<RatingSeries>('总分');
   const [heatYear, setHeatYear] = useState(dayjs().year());
 
   const ratingOption = useMemo(() => {
@@ -70,8 +57,8 @@ const ProfileDataAnalysis = ({ loading, dashboard, ratingHistory }: ProfileDataA
       },
       yAxis: { type: 'value', axisLabel: { color: '#6d8495' }, splitLine: { lineStyle: { color: 'rgba(120,180,220,0.18)' } } },
       series: [{
-        name: ratingNameMap[ratingType],
-        data: recent.map(item => Number(item[ratingType as keyof RatingHistoryItem] || 0)),
+        name: ratingType,
+        data: recent.map(item => ratingValue(item, ratingType)),
         type: 'line',
         smooth: true,
         symbol: 'circle',
@@ -153,17 +140,12 @@ const ProfileDataAnalysis = ({ loading, dashboard, ratingHistory }: ProfileDataA
     <Skeleton loading={loading} active paragraph={{ rows: 8 }}>
       <div className="profile-analysis">
         <Card className="soft-panel analysis-chart-card" variant="borderless">
-          <div className="panel-title-row">
+          <div className="panel-title-row profile-rating-header">
             <Title level={4}>Rating 学期变化趋势</Title>
-            <Segmented
+            <Segmented<RatingSeries>
               value={ratingType}
-              onChange={value => setRatingType(String(value))}
-              options={[
-                { label: '总分', value: 'ratingAll' },
-                { label: '比赛', value: 'ratingContest' },
-                { label: '奖项', value: 'ratingCertificate' },
-                { label: '刷题', value: 'ratingPractice' }
-              ]}
+              onChange={setRatingType}
+              options={[...ratingSeries]}
             />
           </div>
           {ratingHistory.length ? (

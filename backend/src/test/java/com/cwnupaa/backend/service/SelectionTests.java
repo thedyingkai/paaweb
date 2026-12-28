@@ -24,20 +24,20 @@ class SelectionTests {
     }
     @Test void cappedAndSeparatePoints() {
         var members=List.of(member(1,7,0),member(2,6,0),member(3,6,0));
-        var full=calculate(1,"A",members,10,0,false,0,0,List.of());
+        var full=calculate(1,"A",members,10,0,false,Set.of(1L,2L,3L),0,0,List.of());
         assertEquals(900,full.winter());
         assertEquals(600,full.vp());
         assertEquals(1890,full.base());
         assertEquals(3390,full.total());
-        var played=calculate(1,"B",members,10,0,true,1,1,List.of());
+        var played=calculate(1,"B",members,10,0,true,Set.of(1L,2L,3L),1,1,List.of());
         assertEquals(full.base(),played.total());
         assertEquals(0,played.protection());
         assertTrue(ORDER.compare(full,played)<0);
-        var mixed=calculate(2,"C",List.of(member(1,7,0),member(2,4,0),member(3,3,1)),1,2,false,0,0,List.of());
+        var mixed=calculate(2,"C",List.of(member(1,7,0),member(2,4,0),member(3,3,1)),1,2,false,Set.of(1L,2L,3L),0,0,List.of());
         assertTrue(mixed.eligible());
         assertEquals(13*50,mixed.winter());
         assertEquals(100,mixed.vp());
-        var missing=calculate(3,"D",List.of(member(1,6,0),member(2,6,0)),2,0,false,0,0,List.of());
+        var missing=calculate(3,"D",List.of(member(1,6,0),member(2,6,0)),2,0,false,Set.of(1L,2L,3L),0,0,List.of());
         assertFalse(missing.eligible());
         assertEquals(0,missing.protection());
         assertEquals("1,2,3",lineup(Map.of("captain",3L,"first_id",1L,"second_id",2L)));
@@ -46,10 +46,10 @@ class SelectionTests {
     @Test void awardsThenPracticeThenPublicDraw() {
         var two=member(2,4,0);
         var three=member(3,4,0);
-        var a=calculate(1,"a",List.of(new Member(1L,"a",10,20,70,4,0,false),two,three),0,0,false,0,0,List.of());
-        var b=calculate(2,"b",List.of(new Member(1L,"b",11,20,69,4,0,false),two,three),0,0,false,0,0,List.of());
-        var c=calculate(3,"c",List.of(new Member(1L,"c",1,21,78,4,0,false),two,three),0,0,false,0,0,List.of());
-        var d=calculate(4,"d",c.members(),0,0,false,0,0,List.of());
+        var a=calculate(1,"a",List.of(new Member(1L,"a",10,20,70,4,0,false),two,three),0,0,false,Set.of(1L,2L,3L),0,0,List.of());
+        var b=calculate(2,"b",List.of(new Member(1L,"b",11,20,69,4,0,false),two,three),0,0,false,Set.of(1L,2L,3L),0,0,List.of());
+        var c=calculate(3,"c",List.of(new Member(1L,"c",1,21,78,4,0,false),two,three),0,0,false,Set.of(1L,2L,3L),0,0,List.of());
+        var d=calculate(4,"d",c.members(),0,0,false,Set.of(1L,2L,3L),0,0,List.of());
         assertTrue(ORDER.compare(b,a)<0);
         assertTrue(ORDER.compare(c,b)<0);
         assertEquals(0,ORDER.compare(c,d));
@@ -95,7 +95,14 @@ class SelectionTests {
                   (1,4,'P4','【入门】练习','','N/A'),(2,1,'CF2A','different user','','1700');
                 INSERT INTO oj_practice_record VALUES(1,1,'CF3A','after','','1600','2027-03-20 12:01');
                 CREATE TABLE besti_honor_claim(claimant_id bigint,status text);
-                CREATE TABLE besti_member_record(user_id bigint,kind text,status text);
+                ALTER TABLE users ADD COLUMN account_status text DEFAULT 'normal', ADD COLUMN real_name text,
+                  ADD COLUMN number_id text, ADD COLUMN major_id int;
+                CREATE TABLE major(major_id int, school_id int);
+                CREATE TABLE school(school_id int, university_id int);
+                CREATE TABLE university(university_id int, university_name text);
+                CREATE TABLE besti_honor_link(id bigint,user_id bigint,status text,real_name text,student_number text,school_name text);
+                CREATE TABLE besti_member_record(user_id bigint,kind text,status text,family text,contest_stage text,
+                  history_link_id bigint,start_date date);
                 CREATE TABLE certificate_verify(user_id bigint,status text);
                 CREATE TABLE event(event_id bigint PRIMARY KEY,name text,type text,signup_mode text,is_team smallint,
                   status smallint,event_start timestamp);
@@ -129,11 +136,31 @@ class SelectionTests {
             assertTrue(row.eligible());
             assertEquals(550,row.winter());
             assertEquals(100,row.vp());
-            assertEquals(1500,row.protection());
-            assertEquals(2600,row.total());
+            assertEquals(3000,row.protection());
+            assertEquals(4100,row.total());
+            db.execute("""
+                INSERT INTO besti_member_record(user_id,kind,status,family,contest_stage,start_date) VALUES
+                    (1,'award','verified','ICPC','invitational','2026-05-01'),
+                    (2,'award','verified','ICPC','regional','2026-12-01'),
+                    (2,'award','pending','ICPC','invitational','2026-05-01'),
+                    (2,'registration','verified','CCPC','invitational','2026-05-01'),
+                    (2,'award','verified','CCPC','invitational','2027-05-01'),
+                    (3,'award','verified','蓝桥杯','national','2026-06-01');
+                """);
+            assertEquals(2500,app.standings(2027,when).getFirst().protection());
+            db.execute("""
+                INSERT INTO besti_plan_team(season,kind,name,captain,captain_name,first_id,second_id)
+                  VALUES(2026,'invite','旧队伍',1,'a',2,3);
+                INSERT INTO besti_plan_round(season,kind,label,starts) VALUES (2026,'invite','旧赛站','2026-05-17');
+                INSERT INTO besti_plan_entry(round_id,team_id,state,played,lineup)
+                    SELECT id,2,'attended',true,'1,2,4' FROM besti_plan_round WHERE label='旧赛站';
+                """);
+            assertEquals(2000,app.standings(2027,when).getFirst().protection());
+            db.execute("UPDATE besti_plan_entry SET lineup=NULL WHERE team_id=2");
+            assertEquals(1500,app.standings(2027,when).getFirst().protection());
             assertTrue(row.members().getLast().pending());
             assertEquals(1,row.requests().size());
-            assertTrue(app.standings(2026,when).isEmpty());
+            assertTrue(app.standings(2025,when).isEmpty());
             db.execute("UPDATE besti_plan_entry SET practice_name='NEXT' WHERE trained_at>='2027-03-21'");
             assertEquals(100,app.standings(2027,when).getFirst().vp());
             db.execute("UPDATE besti_plan_team SET name='changed',first_invite='2027-03-17',captain=2,first_id=1");

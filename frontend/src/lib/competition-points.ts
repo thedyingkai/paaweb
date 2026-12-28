@@ -20,3 +20,19 @@ export type ScoreBand = {
 export function competitionScore(lines: CompetitionPoint[] | undefined, family: string) {
   return (lines ?? []).reduce((sum, line) => sum + (line.family === family ? line.points : 0), 0);
 }
+
+export type RatingHistoryItem = {
+  termName?: string;
+  contestName?: string;
+  ratingAll?: number;
+  ratingPractice?: number;
+  competitionDetails?: CompetitionPoint[];
+};
+
+export const ratingSeries = ['总分', ...competitionFamilies, '刷题'] as const;
+export type RatingSeries = typeof ratingSeries[number];
+export function ratingValue(record: RatingHistoryItem, series: RatingSeries) {
+  if (series === '总分') return record.ratingAll ?? 0;
+  if (series === '刷题') return record.ratingPractice ?? 0;
+  return competitionScore(record.competitionDetails, series);
+}

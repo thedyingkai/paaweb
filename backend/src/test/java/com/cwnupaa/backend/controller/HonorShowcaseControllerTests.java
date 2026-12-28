@@ -42,6 +42,21 @@ class HonorShowcaseControllerTests {
         assertThat(controller.resetShowcase(request("banned")).getCode()).isEqualTo(403);
         verifyNoInteractions(db);
     }
+    @Test void showcaseDisplaysTheActualAwardNotTheInternalLevel() {
+        var lan = new HashMap<String,Object>(Map.of("id", 11L, "family","蓝桥杯","contest_stage","provincial",
+                "award_level","校级","award_grade","一等奖","result","校级一等奖"));
+        var finals = new HashMap<String,Object>(Map.of("id", 12L, "family","蓝桥杯","contest_stage","national",
+                "award_level","省部级","award_grade","二等奖","result","省部级二等奖"));
+        var gplt = new HashMap<String,Object>(Map.of("id", 13L, "family","天梯赛","award_division","个人奖",
+                "award_level","国家级","award_grade","一等奖","result","国家级一等奖"));
+        var medal = new HashMap<String,Object>(Map.of("id", 14L, "family","ICPC","contest_award","银牌",
+                "award_level","国家级","award_grade","二等奖","result","国家级二等奖"));
+        when(db.queryForList(anyString(), eq(6L))).thenReturn(List.of(lan,finals,gplt,medal));
+        when(db.queryForList(anyString(), eq(String.class), eq(6L))).thenReturn(List.of());
+        var rows = controller.getShowcase(6L).getData().records();
+        assertThat(rows).extracting(r -> r.get("result")).containsExactly("省赛一等奖","全国总决赛二等奖","全国个人一等奖","银牌");
+        assertThat(rows).noneMatch(r -> r.containsKey("award_level"));
+    }
     @Test void anotherMembersRecordCannotBeSelected() {
         assertThat(controller.saveShowcase(new CertificateController.ShowcaseRequest(List.of("record-12")), request("normal")).getCode()).isEqualTo(400);
         verify(db, never()).update(anyString(), any(Object[].class));

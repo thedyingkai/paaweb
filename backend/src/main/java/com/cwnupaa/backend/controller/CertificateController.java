@@ -83,12 +83,18 @@ public class CertificateController {
             HonorShowcaseService.Preferences preferences) {}
 
     private List<Map<String,Object>> showcaseRecords(Long userId) {
-        return db.queryForList("SELECT r.id,r.title,r.result,r.family,r.contest_stage,r.contest_award,r.team_name,r.start_date,r.source_url,r.is_starred "
+        var rows = db.queryForList("SELECT r.id,r.title,r.result,r.family,r.contest_stage,r.contest_award,r.team_name,r.start_date,r.source_url,r.is_starred,r.award_grade,r.award_division,r.award_level "
                 + "FROM besti_member_record r JOIN users u ON u.user_id=r.user_id "
                 + "WHERE r.user_id=? AND " + BestiRecordPolicy.COUNTED_AWARD_SQL
                 + " AND r.status='verified' AND u.account_status='normal' AND "
                 + HistoricalAwardService.visibleRecordSql("r")
                 + " ORDER BY r.start_date DESC NULLS LAST,r.id DESC", userId);
+        return rows.stream().map(row -> {
+            Map<String,Object> r = new java.util.LinkedHashMap<>(row);
+            BestiRecordPolicy.displayCompetitionAward(r);
+            r.remove("award_level");
+            return r;
+        }).toList();
     }
 
     @GetMapping("/honor-wall/showcase")

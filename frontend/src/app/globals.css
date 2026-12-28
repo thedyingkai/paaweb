@@ -1776,6 +1776,12 @@ a {
   margin: 0 !important;
 }
 
+.profile-rating-header { flex-wrap: wrap; }
+.profile-rating-header .ant-segmented { max-width: 100%; overflow-x: auto; }
+@media (max-width: 580px) {
+  .profile-rating-header .ant-segmented-item-label { padding-inline: 6px; font-size: 13px; }
+}
+
 .heatmap-title {
   text-align: center;
   color: #557084;

@@ -35,6 +35,7 @@ import EditProfileModal from './EditProfileModal';
 import ProfileDataAnalysis from './ProfileDataAnalysis';
 import TeamManager from './TeamManager';
 import MemberRecordSummary from '../../components/MemberRecordSummary';
+import type { RatingHistoryItem } from '@/lib/competition-points';
 import { PersonalResults } from '../../contest/results/ArchivedResults';
 
 const { Title, Paragraph, Text } = Typography;
@@ -83,19 +84,6 @@ interface DashboardData {
   last30DaysSolved?: number;
   lastYearSolved?: number;
   platformStats?: { name: string; count: number; color?: string }[];
-}
-
-interface RatingHistoryItem {
-  contestName: string;
-  termName?: string;
-  rank: number;
-  oldRating: number;
-  newRating: number;
-  date: string;
-  ratingAll?: number;
-  ratingContest?: number;
-  ratingCertificate?: number;
-  ratingPractice?: number;
 }
 
 interface ProfilePageClientProps {

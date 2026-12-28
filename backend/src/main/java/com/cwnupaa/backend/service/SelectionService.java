@@ -41,7 +41,7 @@ public class SelectionService {
         .thenComparingInt(Score::total).thenComparingInt(Score::base)
         .thenComparingInt(Score::award).thenComparingInt(Score::practice).reversed();
     static Score calculate(long id,String name,List<Member> members,int sessions,int pendingVp,
-                           boolean firstPlayed,int played,int offsets,List<Long> requests) {
+                           boolean firstPlayed,Set<Long> experienced,int played,int offsets,List<Long> requests) {
         int practice=0,award=0,contest=0,winter=0;
         boolean complete=members.size()==3 && members.stream().map(Member::id).filter(Objects::nonNull).distinct().count()==3;
         boolean eligible=complete;
@@ -54,7 +54,8 @@ public class SelectionService {
         }
         winter=Math.min(900,winter);
         int vp=Math.min(6,sessions)*100;
-        int protection=complete && !firstPlayed ? 1500 : 0;
+        int protection=complete && !firstPlayed
+                ? members.stream().mapToInt(m -> experienced.contains(m.id()) ? 500 : 1000).sum() : 0;
         int base=practice+award+contest+winter+vp;
         return new Score(id,name,members,practice,award,contest,winter,vp,protection,base,base+protection,
             sessions,pendingVp,played,offsets,eligible,requests);
@@ -83,10 +84,31 @@ public class SelectionService {
         return result;
     }
 
+    // A played round keeps its actual lineup even if the team is later edited.
+    // Older seasons may predate lineup snapshots or the planner itself.
+    private Set<Long> invitationParticipants(int season, LocalDate cutoff) {
+        var through = cutoff.isBefore(LocalDate.of(season,12,31)) ? cutoff : LocalDate.of(season,12,31);
+        return new HashSet<>(db.queryForList("""
+            SELECT unnest(CASE WHEN coalesce(p.lineup,'') ~ '^[0-9]+,[0-9]+,[0-9]+$'
+                     THEN string_to_array(p.lineup, ',')::bigint[]
+                     ELSE ARRAY[t.captain,t.first_id,t.second_id] END)
+            FROM besti_plan_entry p JOIN besti_plan_team t ON t.id=p.team_id
+            JOIN besti_plan_round r ON r.id=p.round_id
+            WHERE p.played AND r.kind='invite' AND r.invitational AND NOT r.practice
+              AND r.season<=? AND r.starts<=?
+            UNION
+            SELECT r.user_id FROM besti_member_record r
+            WHERE r.family IN ('ICPC','CCPC') AND r.contest_stage='invitational' AND r.status='verified'
+              AND (r.kind='award' OR r.history_link_id IS NOT NULL)
+              AND r.start_date<=? AND
+            """ + HistoricalAwardService.visibleRecordSql("r"), Long.class,season,through,through));
+    }
+
     public List<Score> standings(int season,LocalDateTime cutoff) {
         var teams=db.queryForList("SELECT * FROM besti_plan_team WHERE season=? AND kind='invite' ORDER BY id",season);
         if (teams.isEmpty()) return List.of();
         var scores=ratings.scoresAt(cutoff);
+        var experienced=invitationParticipants(season,cutoff.toLocalDate());
         var winter=winter(season,cutoff);
         Map<Long,Integer> makeup=new HashMap<>();
         db.query("SELECT user_id,sessions FROM besti_winter_makeup WHERE season=?",
@@ -120,7 +142,7 @@ public class SelectionService {
                   AND p.state IN ('applied','quota','signed','wildcard','star','attended') ORDER BY p.round_id
                 """,Long.class,teamId);
             rows.add(calculate(teamId,(String)t.get("name"),members,stats.sessions(),stats.pending(),
-                played,stats.played(),stats.offsets(),requests));
+                played,experienced,stats.played(),stats.offsets(),requests));
         }
         rows.sort(ORDER);
         return rows;

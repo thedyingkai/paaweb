@@ -75,6 +75,7 @@ public class RatingController {
             map.put("ratingContest", r.getRatingContest());
             map.put("ratingCertificate", r.getRatingCertificate());
             map.put("ratingPractice", r.getRatingPractice());
+            map.put("competitionDetails", r.getCompetitionDetails() == null ? List.of() : r.getCompetitionDetails());
             return map;
         }).sorted((a, b) -> {
             Object t1 = a.get("startTime");

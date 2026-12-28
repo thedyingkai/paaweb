@@ -37,6 +37,11 @@ public class ArchivedResultController {
         catch (JsonProcessingException error) { throw new IllegalStateException("成绩档案格式错误", error); }
     }
 
+    @GetMapping("/individual-awards")
+    public Result<List<HistoricalResultBoards.IndividualAward>> individualAwards() {
+        return Result.success(history.individualAwards(null));
+    }
+
     @GetMapping
     public Result<List<JsonNode>> list() {
         return Result.success(db.queryForList("""

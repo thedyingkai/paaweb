@@ -544,7 +544,7 @@ export default function TeamSpaceClient() {
                     {isXcpc && <Form.Item name="contestAward" label="赛事奖项" rules={[{ required: true, message: '请选择赛事原始奖项' }]}>
                       <Select options={xcpcAwards.map(value => ({ value, label: value }))} placeholder="金牌、银牌、铜牌或优胜奖" />
                     </Form.Item>}
-                    <Form.Item name="awardLevel" hidden={isXcpc} label="奖项级别" rules={[{ required: true, message: '请选择奖项级别' }]}>
+                    <Form.Item name="awardLevel" hidden={isXcpc || family === '蓝桥杯'} label="奖项级别" rules={[{ required: true, message: '请选择奖项级别' }]}>
                       <Select disabled={awardStages(family).length > 0} placeholder="选择赛事阶段后自动确定" options={awardLevels.map(value => ({ value, label: value }))} />
                     </Form.Item>
                     <Form.Item name="awardGrade" hidden={isXcpc} label="奖项等次" rules={[{ required: true, message: isXcpc ? '请先选择赛事奖项' : '请选择奖项等次' }]}>

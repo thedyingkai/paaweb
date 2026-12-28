@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
-import { competitionFamilies, competitionScore } from "../src/lib/competition-points.ts";
+import { competitionFamilies, competitionScore, ratingSeries, ratingValue } from "../src/lib/competition-points.ts";
 
 assert.deepEqual(competitionFamilies, ["XCPC", "蓝桥杯", "天梯赛"]);
+assert.deepEqual(ratingSeries, ["总分", "XCPC", "蓝桥杯", "天梯赛", "刷题"]);
+const term = { ratingAll: 2250, ratingPractice: 200, competitionDetails: [
+  {family:'XCPC', points:700}, {family:'蓝桥杯', points:250}, {family:'蓝桥杯', points:550}, {family:'天梯赛', points:550}
+] };
+assert.deepEqual(ratingSeries.map(key => ratingValue(term,key)), [2250,700,800,550,200]);
+assert.deepEqual(ratingSeries.map(key => ratingValue({},key)), [0,0,0,0,0]);
 const scores = lines => competitionFamilies.map(family => competitionScore(lines, family));
 assert.deepEqual(scores([]), [0, 0, 0]);
 assert.deepEqual(scores(undefined), [0, 0, 0]);

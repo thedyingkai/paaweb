@@ -34,7 +34,7 @@ function HonorCard({ entry }: { entry: Entry }) {
       <Space wrap size={[4, 4]}>
         {r ? <>
           {r.family && <Tag>{r.family}</Tag>}
-          {r.contest_stage && <Tag>{contestStageLabels[r.contest_stage] || r.contest_stage}</Tag>}
+          {r.contest_stage && r.family !== '蓝桥杯' && <Tag>{contestStageLabels[r.contest_stage] || r.contest_stage}</Tag>}
           {r.is_starred ? <Tag color="orange">打星{r.contest_award ? ` · 等效${r.contest_award}` : ''}</Tag> : <Tag color={color}>{r.contest_award || r.result}</Tag>}
         </> : <><Tag color="blue">{c?.levelType || '证书荣誉'}</Tag><Tag color={color}>{c?.rankType || '获奖'}</Tag></>}
       </Space>
