@@ -1,42 +1,30 @@
 "use client";
 import { noticeCategory } from '@/lib/notice-category';
-import type { HonorItem } from '@/lib/honor-highlights';
-import { responsivePhoto, type PhotoSize } from '@/lib/site-photos';
+import type { EventItem } from '@/lib/competitions';
+import { eventPhase, eventTimeText } from '@/utils/eventSignup';
+import { loadHomeData, trainingStatus, type HomeData, type CarouselItem, type NoticeItem, type TrainingItem } from './home-data';
+import { responsivePhoto } from '@/lib/site-photos';
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { Card, Row, Col, Typography, Button, Empty, Tag } from 'antd';
-import { 
+import { Card, Row, Col, Button, Empty, Tag } from 'antd';
+import {
     TrophyOutlined,
-    SettingOutlined, 
-    ArrowRightOutlined, 
-    ArrowDownOutlined, 
-    UserOutlined, 
-    GlobalOutlined,
+    SettingOutlined,
+    ArrowRightOutlined,
+    ArrowDownOutlined,
+    UserOutlined,
     BookOutlined,
-    CalendarOutlined,
     ClockCircleOutlined,
 } from '@ant-design/icons';
 import axios from 'axios';
 import dayjs from 'dayjs';
 import SiteHeader from './components/SiteHeader';
 import HomeHonors from './components/HomeHonors';
-import { TeamLogo } from './components/TeamBrand';
 import { memberRoles, memberRoleKey } from '@/lib/besti-members';
 import { buildMemberCards, type MemberAppointment } from '@/lib/member-cards';
 import MemberCard from './components/MemberCard';
 import Link from 'next/link';
 
-const { Title } = Typography;
-
 const defaultBgs = ['/paa-background.svg'];
-
-export interface CarouselItem {
-    imageUrl: string;
-    imageSizes?: PhotoSize[];
-    linkUrl: string;
-    title?: string;
-    theme?: 'light' | 'dark';
-    focusY?: number;
-}
 
 function TeamSlide({ item, active, load, index, onUnavailable }: {
     item: CarouselItem; active: boolean; load: boolean; index: number; onUnavailable: (url: string) => void;
@@ -49,10 +37,13 @@ function TeamSlide({ item, active, load, index, onUnavailable }: {
     // The photo itself never grows past its native size. Only the margins
     // on very wide or tall screens need a separate background.
     return (
+        // The CMS provides its own responsive srcSet and original-file fallback.
         <div data-slide={index + 1} className={`bg-slider-image team-slide ${active ? 'active' : ''}`} aria-hidden={!active}>
             {load && <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img className="team-slide-fill" {...picture} alt="" aria-hidden="true" decoding="async"
                     fetchPriority={index === 0 ? 'high' : 'auto'} />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                     className="team-slide-photo"
                     {...picture}
@@ -74,46 +65,10 @@ function TeamSlide({ item, active, load, index, onUnavailable }: {
     );
 }
 
-export interface NoticeItem {
-    infoId: number;
-    title: string;
-    createTime: string;
-    type: string;
-}
-
-export interface EventItem {
-    signupMode?: string;
-    eventId: number;
-    name: string;
-    signupStart: string;
-    signupEnd: string;
-    eventStart: string;
-    eventEnd: string;
-    status?: number;
-}
-
-export interface TrainingItem {
-    trainId: number;
-    name: string;
-    signupStart: string;
-    signupEnd: string;
-    trainStart: string;
-    trainEnd: string;
-    termName?: string;
-    teacherName?: string;
-    publisherName?: string;
-    signupCount?: number;
-    maxCount?: number;
-}
-
 interface ShowcaseProps {
-    initialBgs: CarouselItem[];
-    initialHonors: HonorItem[];
+    initialData: HomeData;
+    initialNow: number;
     bestHonorIds: string[];
-    initialNotices: NoticeItem[];
-    initialTrainings: TrainingItem[];
-    initialEvents: EventItem[];
-    initialCadres: MemberAppointment[];
 }
 
 const defaultDeptOrder = memberRoles.map(role => role.value);
@@ -142,181 +97,51 @@ const sortDepartments = (departments: string[]) => {
     });
 };
 
-const getTrainingStatus = (item: TrainingItem) => {
-    const now = dayjs();
-    if (now.isBefore(item.signupStart)) return { text: '报名未开始', color: 'orange', order: 2 };
-    if (now.isBefore(item.signupEnd)) return { text: '报名进行中', color: 'green', order: 1 };
-    return { text: '报名已结束', color: 'red', order: 3 };
-};
-
-const getEventStatus = (item: EventItem) => {
-    const now = dayjs();
-  if (item.signupMode === 'roster' && now.isBefore(item.eventStart)) return { text: '名单已确定', color: 'blue', status: 'waiting', order: 3 };
-  if (item.signupMode === 'roster') return now.isBefore(item.eventEnd) ? { text: '正在比赛中', color: 'red', status: 'ongoing', order: 4 } : { text: '已结束', color: 'default', status: 'ended', order: 5 };
-    if (now.isBefore(item.signupStart)) return { text: '报名未开始', color: 'orange', order: 2 };
-    if (!item.signupEnd || now.isBefore(item.signupEnd)) return { text: '报名进行中', color: 'green', order: 1 };
-    if (now.isBefore(item.eventStart)) return { text: '等待开赛', color: 'blue', order: 3 };
-    if (now.isBefore(item.eventEnd)) return { text: '正在比赛中', color: 'red', order: 4 };
-    return { text: '比赛已结束', color: 'default', order: 5 };
-};
-
-const sortTrainings = (items: TrainingItem[]) => {
-    return [...items].sort((a, b) => {
-        const statusA = getTrainingStatus(a);
-        const statusB = getTrainingStatus(b);
-        if (statusA.order !== statusB.order) return statusA.order - statusB.order;
-        return dayjs(a.signupEnd).valueOf() - dayjs(b.signupEnd).valueOf();
-    });
-};
-
-const sortEvents = (items: EventItem[]) => {
-    return [...items].sort((a, b) => {
-        const statusA = getEventStatus(a);
-        const statusB = getEventStatus(b);
-        if (statusA.order !== statusB.order) return statusA.order - statusB.order;
-        return dayjs(a.eventStart).valueOf() - dayjs(b.eventStart).valueOf();
-    });
-};
-
-const ShowcaseHome: React.FC<ShowcaseProps> = ({
-    initialBgs,
-    initialHonors,
-    bestHonorIds,
-    initialNotices,
-    initialTrainings,
-    initialEvents,
-    initialCadres
-}) => {
-
+const ShowcaseHome: React.FC<ShowcaseProps> = ({ initialData, initialNow, bestHonorIds }) => {
     const sectionRefs = useRef<Array<HTMLElement | null>>([]);
-    
-    // States
-    // 首屏和站内切换统一由 GlobalRouteLoader 负责，避免首页接口请求缓慢时
-    // 再次叠加一个长时间的 LOGO 加载层。
-    const [loadingVisible, setLoadingVisible] = useState(false);
-    const [loadingFade, setLoadingFade] = useState(false);
-    const [activeIndex, setActiveIndex] = useState(0);
-    // Keep sections revealed once they have entered the viewport.  On mobile,
-    // section heights are content-driven, so deriving this from viewport-height
-    // multiples can leave otherwise visible content permanently transparent.
+    const [heroVisible, setHeroVisible] = useState(true);
     const [visibleSections, setVisibleSections] = useState<Set<number>>(() => new Set([0]));
-    const [carouselList, setCarouselList] = useState<CarouselItem[]>(initialBgs || []);
+    const [data, setData] = useState(initialData);
+    const [now, setNow] = useState(initialNow);
     const [currentBgIndex, setCurrentBgIndex] = useState(0);
     const carouselRef = useRef<HTMLDivElement>(null);
     const [previousBgIndex, setPreviousBgIndex] = useState(0);
+    const welcomeVisible = heroVisible && currentBgIndex === 0;
     const [unavailableSlides, setUnavailableSlides] = useState<Set<string>>(() => new Set());
-    const slides = useMemo(() => carouselList.filter(item => item?.imageUrl && !unavailableSlides.has(item.imageUrl)),
-        [carouselList, unavailableSlides]);
+    const slides = useMemo(() => (data.carousel || []).filter(item => item.imageUrl && !unavailableSlides.has(item.imageUrl)),
+        [data.carousel, unavailableSlides]);
     const skipPhoto = useCallback((url: string) => {
         setUnavailableSlides(old => new Set(old).add(url));
         setCurrentBgIndex(0);
     }, []);
-    const [honorsList, setHonorsList] = useState<HonorItem[]>(initialHonors || []);
-    const [noticeList, setNoticeList] = useState<NoticeItem[]>(initialNotices || []);
-    const [trainingList, setTrainingList] = useState<TrainingItem[]>(initialTrainings || []);
-    const [localEvents, setLocalEvents] = useState<EventItem[]>(initialEvents || []);
-    const initialSortedCadres = sortCadres(initialCadres || []);
-    const initialDepartments = sortDepartments(Array.from(new Set(initialSortedCadres.map((m) => memberRoleKey(m.department, m.position)))));
-    const [cadreList, setCadreList] = useState<MemberAppointment[]>(initialSortedCadres);
-    const [selectedDept, setSelectedDept] = useState<string>(initialDepartments[0] || '');
+    const cadreList = useMemo(() => sortCadres(data.members || []), [data.members]);
+    const departments = useMemo(() => sortDepartments([...new Set(cadreList.map(member =>
+        memberRoleKey(member.department, member.position)))]), [cadreList]);
+    const [department, setSelectedDept] = useState('');
+    const selectedDept = departments.includes(department) ? department : departments[0] || '';
     const visibleCadres = useMemo(() => buildMemberCards(cadreList, selectedDept), [cadreList, selectedDept]);
-    const backgroundImageCount = slides.length > 0 ? slides.length : defaultBgs.length;
-    const backgroundSlideCount = backgroundImageCount + 1;
+    const backgroundSlideCount = (slides.length || defaultBgs.length) + 1;
 
-    // Fetch data
     useEffect(() => {
-        let cancelled = false;
-
-        const hideLoading = () => {
-            if (cancelled) return;
-            if (typeof window !== 'undefined') {
-                window.__paa_first_load_done__ = true;
-            }
-            setLoadingFade(true);
-            const removeTimer = setTimeout(() => {
-                setLoadingVisible(false);
-            }, 800);
-            return () => clearTimeout(removeTimer);
-        };
-
-        // 1. Fetch ShowcaseHome background carousel images
-        const bgRequest = axios.get('/api/intro/showcase_bg').then(res => {
-            if (res.data.code === 200 && res.data.data) {
-                try {
-                    const parsed = JSON.parse(res.data.data.content);
-                    if (Array.isArray(parsed) && parsed.length > 0) {
-                        // A client refresh of the SSR data must not restart the six-second clock.
-                        setCarouselList(current => JSON.stringify(current) === JSON.stringify(parsed) ? current : parsed);
-                    }
-                } catch (e) {
-                    console.error("首屏背景轮播图解析失败", e);
-                }
-            }
-        });
-
-        // 2. Fetch honors
-        const honorsRequest = axios.get('/api/intro/honors').then(res => {
-            if (res.data.code === 200 && res.data.data) {
-                try {
-                    const parsed: HonorItem[] = JSON.parse(res.data.data.content);
-                    if (Array.isArray(parsed)) setHonorsList(parsed);
-                } catch (e) {
-                    console.error("荣誉墙解析失败", e);
-                }
-            }
-        });
-
-        const newsRequest = axios.get('/api/notice/list', { params: { type: 'all', size: 5 } })
-            .then(({ data }) => {
-                if (data.code === 200 && data.data) setNoticeList(data.data.records || []);
-            }).catch(error => console.error("校队公告加载失败", error));
-
-        // 4. Fetch trainings and contests
-        const eventsRequest = Promise.allSettled([
-            axios.get('/api/training/list'),
-            axios.get('/api/event/list')
-        ]).then(([trainingRes, eventRes]) => {
-            if (trainingRes.status === 'fulfilled' && trainingRes.value.data.code === 200) {
-                setTrainingList(sortTrainings(trainingRes.value.data.data || []).slice(0, 4));
-            }
-            if (eventRes.status === 'fulfilled' && eventRes.value.data.code === 200) {
-                setLocalEvents(sortEvents(eventRes.value.data.data || []).slice(0, 4));
-            }
-        }).catch(error => {
-            console.error("培训赛事加载失败", error);
-        });
-
-        // 5. Fetch member positions
-        const cadresRequest = axios.get('/api/association-member/terms').then(termsRes => {
-            if (termsRes.data.code === 200 && termsRes.data.data.length > 0) {
-                const latestTerm = termsRes.data.data.sort((a: string, b: string) => b.localeCompare(a))[0];
-                return axios.get(`/api/association-member/list?term=${encodeURIComponent(latestTerm)}`).then(res => {
-                    if (res.data.code === 200 && res.data.data) {
-                        const members = sortCadres(res.data.data as MemberAppointment[]);
-                        setCadreList(members);
-
-                        if (members.length > 0) {
-                            const uniqueDepts = Array.from(new Set(members.map((m) => memberRoleKey(m.department, m.position))));
-                            const sortedDepts = sortDepartments(uniqueDepts);
-                            setSelectedDept(sortedDepts[0]);
-                        }
-                    }
-                });
-            }
-        });
-
-        Promise.allSettled([bgRequest, honorsRequest, newsRequest, eventsRequest, cadresRequest]).then(() => {
-            hideLoading();
-        });
-
-        return () => {
-            cancelled = true;
-        };
+        const timer = window.setInterval(() => setNow(Date.now()), 30000);
+        return () => window.clearInterval(timer);
     }, []);
+
+    useEffect(() => {
+        if (!Object.values(initialData).includes(null)) return;
+        const controller = new AbortController();
+        void loadHomeData(async path => {
+            const response = await axios.get('/api' + path, { signal: controller.signal, timeout: 15000 });
+            return response.data;
+        }, Date.now(), initialData).then(result => {
+            if (!controller.signal.aborted) setData(result);
+        });
+        return () => controller.abort();
+    }, [initialData]);
 
     // Load one slide ahead and let the previous frame finish fading out.
     useEffect(() => {
-        if (activeIndex !== 0 || backgroundSlideCount <= 1) return;
+        if (!heroVisible || backgroundSlideCount <= 1) return;
         let cancelled = false;
         const bgTimer = window.setTimeout(async () => {
             const next = (currentBgIndex + 1) % backgroundSlideCount;
@@ -342,49 +167,23 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
             }
         }, 6000);
         return () => { cancelled = true; window.clearTimeout(bgTimer); };
-    }, [activeIndex, backgroundSlideCount, currentBgIndex, slides, skipPhoto]);
+    }, [heroVisible, backgroundSlideCount, currentBgIndex, slides, skipPhoto]);
 
     const setSectionRef = useCallback((index: number) => (element: HTMLElement | null) => {
         sectionRefs.current[index] = element;
     }, []);
 
-    // Track the section currently crossing the middle of the viewport.  This
-    // works for both desktop full-screen sections and mobile content-sized ones.
-    const handleScroll = useCallback(() => {
-        const firstSection = sectionRefs.current[0];
-        if (firstSection && window.scrollY <= Math.max(2, firstSection.offsetHeight * 0.35)) {
-            setActiveIndex((currentIndex) => currentIndex === 0 ? currentIndex : 0);
-            return;
-        }
-
-        const anchor = window.innerHeight * 0.45;
-        let index = 0;
-        let closestDistance = Number.POSITIVE_INFINITY;
-
-        sectionRefs.current.forEach((section, sectionIndex) => {
-            if (!section) return;
-            const rect = section.getBoundingClientRect();
-            if (rect.top <= anchor && rect.bottom >= anchor) {
-                index = sectionIndex;
-                closestDistance = 0;
-                return;
-            }
-            if (closestDistance > 0) {
-                const distance = Math.abs(rect.top - anchor);
-                if (distance < closestDistance) {
-                    closestDistance = distance;
-                    index = sectionIndex;
-                }
-            }
-        });
-
-        setActiveIndex((currentIndex) => currentIndex === index ? currentIndex : index);
-    }, []);
-
+    // The mobile hero is shorter than the viewport. Keep its carousel running
+    // while it is in view, including when restoring the page from history.
     useEffect(() => {
-        window.addEventListener('scroll', handleScroll, { passive: true });
-        return () => window.removeEventListener('scroll', handleScroll);
-    }, [handleScroll]);
+        const hero = sectionRefs.current[0];
+        if (!hero) return;
+        const observer = new IntersectionObserver(([entry]) => {
+            setHeroVisible(entry.isIntersecting);
+        }, { rootMargin: '-60px 0px 0px', threshold: 0.01 });
+        observer.observe(hero);
+        return () => observer.disconnect();
+    }, []);
 
     useEffect(() => {
         const observer = new IntersectionObserver((entries) => {
@@ -409,29 +208,11 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     }, []);
 
     const scrollToSection = (index: number) => {
-        sectionRefs.current[index]?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'start'
-        });
+        const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+        if (index === 0) window.scrollTo({ top: 0, behavior });
+        else sectionRefs.current[index]?.scrollIntoView({ behavior, block: 'start' });
     };
 
-    // Header styling variables: premium light glassmorphism
-    const headerBg = activeIndex === 0
-        ? 'linear-gradient(90deg, rgba(255,255,255,0.54), rgba(246,252,255,0.42))'
-        : 'linear-gradient(90deg, rgba(255,255,255,0.78), rgba(247,252,255,0.64))';
-        
-    const headerBorder = activeIndex === 0
-        ? '1px solid rgba(120, 180, 220, 0.16)'
-        : '1px solid rgba(120, 180, 220, 0.24)';
-        
-    const headerBrandColor = '#2c3e50';
-
-    const headerLinkColor = (isActive = false) => {
-        if (isActive) return '#1890ff';
-        return '#595959';
-    };
-
-    // Font color and outline styles (Welcome page is ALWAYS clean light theme style now)
     const mainTitleColor = '#1f1f1f';
     const mainTitleOutline = 'none';
     const gradientTextStroke = 'none';
@@ -443,18 +224,8 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     const tagBorder = '1px solid rgba(24, 144, 255, 0.15)';
     const tagTextColor = '#1890ff';
 
-    const infoBtnStyle = { 
-        height: 48, 
-        padding: '0 28px', 
-        fontSize: 16, 
-        border: '1px solid #d9d9d9', 
-        background: 'rgba(255, 255, 255, 0.8)', 
-        color: '#262626', 
-        backdropFilter: 'blur(8px)' 
-    };
-
     const scrollTextShadow = 'none';
-    const scrollTextColor = '#8c8c8c';
+    const scrollTextColor = '#526981';
     const gearsShadow = 'none';
 
     const renderEmpty = (text: string) => (
@@ -464,42 +235,41 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
     const renderNoticeCard = (item: NoticeItem) => {
         const category = noticeCategory(item.type);
         return (
-            <Link key={item.infoId} href={'/' + category.type + '/' + item.infoId}
-                style={{ display:'flex', alignItems:'center', gap:10, padding:'14px 0', borderBottom:'1px solid #e7eef5', color:'#243d57' }}>
+            <Link key={item.infoId} href={'/' + category.type + '/' + item.infoId} className="showcase-notice">
                 <Tag color={category.color} style={{ margin:0 }}>{category.label}</Tag>
-                <strong style={{ flex:1, minWidth:0, overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis' }}>{item.title}</strong>
-                <time style={{ color:'#64748b', fontSize:13 }}>{dayjs(item.createTime).format('YYYY-MM-DD')}</time>
+                <strong>{item.title}</strong>
+                {item.createTime && dayjs(item.createTime).isValid() && <time>{dayjs(item.createTime).format('YYYY-MM-DD')}</time>}
             </Link>
         );
     };
 
     const renderTrainingCard = (item: TrainingItem) => {
-        const status = getTrainingStatus(item);
+        const status = trainingStatus(item, now);
         return (
-            <Link key={item.trainId} href={`/training/${item.trainId}`} style={{ display: 'block', color: 'inherit', textDecoration: 'none', padding: '12px 0', borderBottom: '1px solid rgba(0,0,0,0.06)', cursor: 'pointer' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 8, minWidth: 0 }}>
-                    <h3 style={{ fontSize: 15, fontWeight: 700, color: '#262626', margin: 0, minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</h3>
-                    <Tag color={status.color} style={{ flexShrink: 0, margin: 0 }}>{status.text}</Tag>
+            <Link key={item.trainId} href={`/training/${item.trainId}`} className="showcase-activity">
+                <div>
+                    <strong>{item.name}</strong>
+                    <Tag color={status.color}>{status.text}</Tag>
                 </div>
-                <div style={{ color: '#8c8c8c', fontSize: 12, lineHeight: 1.8 }}>
-                    <div><UserOutlined /> 讲师：{item.teacherName || '待定'}</div>
-                    <div><ClockCircleOutlined /> 开课：{dayjs(item.trainStart).format('MM-DD HH:mm')}</div>
+                <div>
+                    <span><UserOutlined /> 讲师：{item.teacherName || '待定'}</span>
+                    <span><ClockCircleOutlined /> 开课：{eventTimeText(item.trainStart).slice(5)}</span>
                 </div>
             </Link>
         );
     };
 
     const renderLocalEventCard = (item: EventItem) => {
-        const status = getEventStatus(item);
+        const status = eventPhase(item, now);
         return (
-            <Link key={item.eventId} href={`/contest/signup/${item.eventId}`} style={{ display: 'block', color: 'inherit', textDecoration: 'none', padding: '12px 0', borderBottom: '1px solid rgba(0,0,0,0.06)', cursor: 'pointer' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 8, minWidth: 0 }}>
-                    <h3 style={{ fontSize: 15, fontWeight: 700, color: '#262626', margin: 0, minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</h3>
-                    <Tag color={status.color} style={{ flexShrink: 0, margin: 0 }}>{status.text}</Tag>
+            <Link key={item.eventId} href={`/contest/signup/${item.eventId}`} className="showcase-activity">
+                <div>
+                    <strong>{item.name}</strong>
+                    <Tag color={status.color}>{status.text}</Tag>
                 </div>
-                <div style={{ color: '#8c8c8c', fontSize: 12 }}>
+                <div>
                     {item.signupMode === 'squad' && <Tag color="blue">仅限现役校队成员</Tag>}
-                    <ClockCircleOutlined /> 比赛：{dayjs(item.eventStart).format('MM-DD HH:mm')}
+                    <span><ClockCircleOutlined /> 比赛：{eventTimeText(item.eventStart).slice(5)}</span>
                 </div>
             </Link>
         );
@@ -507,9 +277,9 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
 
     return (
         <div className="showcase-root" style={{ position: 'relative', width: '100%', minHeight: '100vh', overflow: 'visible' }}>
-            {/* 艺术字体与样式样式引入 */}
+            {/* Homepage layout and first-screen transitions */}
             <style>{`
-                
+
                 .showcase-font-title {
                     font-family: 'Space Grotesk', 'Outfit', -apple-system, sans-serif;
                     letter-spacing: -0.5px;
@@ -517,31 +287,13 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                 .showcase-font-body {
                     font-family: 'Outfit', -apple-system, sans-serif;
                 }
-                
-                .showcase-header a {
-                    transition: color 0.3s ease, opacity 0.3s ease;
-                }
-                .showcase-header a:hover {
-                    color: #1890ff !important;
-                    opacity: 1 !important;
-                }
-                
+
                 .showcase-scroll-container {
                     height: auto;
                     overflow: visible;
                     scroll-behavior: smooth;
                     position: relative;
                     z-index: 10;
-                }
-                .showcase-scroll-container::-webkit-scrollbar {
-                    width: 6px;
-                }
-                .showcase-scroll-container::-webkit-scrollbar-thumb {
-                    background: rgba(24, 144, 255, 0.3);
-                    border-radius: 3px;
-                }
-                .showcase-scroll-container::-webkit-scrollbar-track {
-                    background: transparent;
                 }
                 .showcase-cadres-scroll::-webkit-scrollbar {
                     width: 6px;
@@ -553,48 +305,115 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                 .showcase-cadres-scroll::-webkit-scrollbar-track {
                     background: transparent;
                 }
-                
-                .showcase-section {
-                    height: 100vh;
-                    position: relative;
-                    overflow: hidden;
-                    display: flex;
-                    flex-direction: column;
-                    justify-content: center;
-                    box-sizing: border-box;
-                    padding: 72px 20px 20px 20px;
-                }
 
-                .showcase-section.showcase-honors-section {
-                    height: auto;
-                    overflow: visible;
+                .showcase-section {
+                    position: relative;
+                    padding: 30px 20px;
+                    scroll-margin-top: 70px;
                 }
-                @media (min-width: 769px) {
-                    .showcase-honors-section {
-                        min-height: 100svh;
-                        padding-block: 96px 30px;
-                    }
+                .showcase-section:last-child { padding-bottom: 56px; }
+                .showcase-hero-section {
+                    height: 100vh;
+                    min-height: 320px;
+                    overflow: hidden;
+                    padding: 72px 20px 20px;
                 }
+                .showcase-section-heading-row,
+                .showcase-schedule-heading {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 10px;
+                    color: #142e4c;
+                }
+                .showcase-section-heading-row {
+                    border-bottom: 1px solid #cbddea;
+                    padding-block: 0 14px;
+                    margin-bottom: 18px;
+                }
+                .showcase-section-heading-row h2 {
+                    margin: 0;
+                    font-size: 32px;
+                    font-weight: 800;
+                    line-height: 1.4;
+                }
+                .showcase-section-heading-row a, .showcase-schedule-heading a {
+                    color: #1466c1;
+                    font-size: 15px;
+                    white-space: nowrap;
+                }
+                .showcase-section-heading-row a:hover, .showcase-schedule-heading a:hover { color: #004995; }
                 .showcase-schedule-grid {
                     display: grid;
-                    grid-template-columns: repeat(3, minmax(0, 1fr));
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
                     gap: 20px;
-                    align-items: stretch;
                 }
-                .showcase-schedule-column {
-                    min-width: 0;
-                    height: 100%;
+                .showcase-schedule-heading h3 {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    font-size: 18px;
+                    margin: 0;
                 }
-                .showcase-schedule-card-title {
-                    min-width: 0;
+                .showcase-section .ant-card { min-width: 0; border-radius: 14px; }
+                .showcase-section .ant-card-body { padding: 16px 22px 8px; }
+                .showcase-section .ant-card-body > a {
+                    color: #243d57;
+                    padding-block: 12px;
+                    overflow-wrap: anywhere;
+                }
+                .showcase-section .ant-card-body > a + a { border-top: 1px solid #e7eef5; }
+                .showcase-section .ant-card-body > a:is(:hover, :focus-visible) { color: #1466c1; }
+                .showcase-notice {
+                    display: grid;
+                    grid-template-columns: auto minmax(0, 1fr) auto;
+                    gap: 4px 10px;
+                    align-items: center;
+                }
+                .showcase-notice time, .showcase-activity > div + div { color: #526981; font-size: 13px; }
+                .showcase-activity { display: block; }
+                .showcase-activity > div { display: flex; align-items: flex-start; gap: 6px 12px; }
+                .showcase-activity > div + div { margin-top: 6px; flex-wrap: wrap; }
+                .showcase-activity .ant-tag { flex-shrink: 0; margin: 0; }
+                .showcase-activity strong, .showcase-notice strong {
+                    display: -webkit-box;
                     flex: 1;
+                    font-size: 15px;
+                    overflow: hidden;
+                    -webkit-box-orient: vertical;
+                    -webkit-line-clamp: 2;
                 }
-                
+                @media (max-width: 540px) {
+                    .showcase-notice { align-items: start; grid-template-columns: auto minmax(0, 1fr); }
+                    .showcase-notice time { grid-column: 2; }
+                }
+                .showcase-hero-action a {
+                    display: inline-flex;
+                    align-items: center;
+                    min-height: 48px;
+                    padding-inline: 28px;
+                    border: 1px solid #d9d9d9;
+                    border-radius: 24px;
+                    color: #262626;
+                    background: rgba(255, 255, 255, .8);
+                }
+                .showcase-hero-action a:hover { color: #1466c1; border-color: currentColor; }
+                .showcase-scroll-cue { border: 0; background: transparent; }
+                @media (max-height: 650px) {
+                    .showcase-scroll-cue { display: none !important; }
+                }
+                @media (min-width: 769px) and (max-height: 530px) {
+                    .showcase-hero-content { padding: 0 !important; }
+                    .showcase-hero-title { font-size: clamp(24px, 7vh, 38px) !important; }
+                    .showcase-hero-subtitle, .showcase-hero-title, .showcase-hero-tag { margin-bottom: 8px !important; }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    .showcase-root .reveal-item, .showcase-root .bg-slider-image { transition: none !important; }
+                    .showcase-root .spin-cw, .showcase-root .spin-ccw { animation: none !important; }
+                }
+
                 /* Responsive layout for mobile */
                 @media (max-width: 768px) {
-                    .showcase-scroll-container {
-                        overflow: visible;
-                    }
                     .aurora-container {
                         position: absolute !important;
                         top: 60px !important;
@@ -611,25 +430,22 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                         background-repeat: no-repeat;
                         background-position: center center;
                     }
-                    .aurora-container .noise-overlay,
-                    .aurora-container .aurora-blob {
-                        display: none;
-                    }
                     .showcase-section {
                         height: auto;
                         min-height: 0;
-                        padding: 48px 16px;
+                        padding: 20px 16px;
+                        scroll-margin-top: 60px;
                     }
                     .showcase-section.showcase-hero-section {
                         width: 100%;
                         aspect-ratio: 16 / 9;
-                        min-height: auto;
                         margin-top: 60px;
-                        padding: 8px 44px;
+                        padding: 6px 12px;
+                        min-height: 178px;
                     }
                     .showcase-hero-content {
                         width: 100% !important;
-                        padding: 8px 0 !important;
+                        padding: 6px 0 !important;
                     }
                     .showcase-hero-tag {
                         padding: 1px 8px !important;
@@ -648,44 +464,25 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                         line-height: 1.3 !important;
                         letter-spacing: 1.5px !important;
                     }
-                    .showcase-hero-action .ant-btn {
-                        height: 32px !important;
+                    .showcase-hero-action a {
+                        min-height: 34px;
                         padding-inline: 14px !important;
                         font-size: 12px !important;
                     }
                     .showcase-scroll-cue {
                         display: none !important;
                     }
-                    .showcase-section:not(.showcase-hero-section) .ant-typography {
-                        font-size: 22px !important;
-                        line-height: 1.25 !important;
-                    }
-                    .showcase-section-heading-row {
-                        align-items: flex-start !important;
-                        gap: 12px;
-                    }
-                    .showcase-section-heading-row > div {
-                        min-width: 0;
-                    }
-                    .showcase-section-heading-row .ant-btn {
-                        padding-inline: 4px;
-                    }
-                    .showcase-section .ant-card-body {
-                        padding: 18px 16px !important;
-                    }
+                    .showcase-section-heading-row h2 { font-size: 24px; }
+                    .showcase-section-heading-row a, .showcase-schedule-heading a { font-size: 14px; }
+                    .showcase-section-heading-row { margin-bottom: 12px; }
+                    .showcase-section .ant-card-body { padding: 12px 14px 6px; }
                     .showcase-cadres-scroll {
                         max-height: none !important;
                         overflow-y: visible !important;
                     }
                     .showcase-schedule-grid {
-                        grid-template-columns: 1fr;
+                        grid-template-columns: minmax(0, 1fr);
                         gap: 16px;
-                    }
-                    .showcase-nav-links {
-                        display: none !important;
-                    }
-                    .showcase-header {
-                        padding: 0 16px !important;
                     }
                 }
 
@@ -704,54 +501,7 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                 .reveal-delay-3 { transition-delay: 0.3s; }
                 .reveal-delay-4 { transition-delay: 0.4s; }
                 .reveal-delay-5 { transition-delay: 0.5s; }
-                
-                /* Glowing soft aurora blobs */
-                .aurora-blob {
-                    position: absolute;
-                    width: 550px;
-                    height: 550px;
-                    border-radius: 50%;
-                    filter: blur(140px);
-                    opacity: 0.13;
-                    mix-blend-mode: multiply;
-                    pointer-events: none;
-                    z-index: 2;
-                }
-                .aurora-blue {
-                    background: #1890ff;
-                    top: -10%;
-                    left: -5%;
-                    animation: float-blob-1 22s infinite alternate ease-in-out;
-                }
-                .aurora-purple {
-                    background: #722ed1;
-                    bottom: -15%;
-                    right: -5%;
-                    animation: float-blob-2 26s infinite alternate ease-in-out;
-                }
-                .aurora-cyan {
-                    background: #13c2c2;
-                    top: 35%;
-                    right: 25%;
-                    animation: float-blob-3 18s infinite alternate ease-in-out;
-                }
-                
-                @keyframes float-blob-1 {
-                    0% { transform: translate(0, 0) scale(1); }
-                    50% { transform: translate(120px, 80px) scale(1.15); }
-                    100% { transform: translate(40px, 160px) scale(0.9); }
-                }
-                @keyframes float-blob-2 {
-                    0% { transform: translate(0, 0) scale(1.1); }
-                    50% { transform: translate(-140px, -100px) scale(0.85); }
-                    100% { transform: translate(-80px, 40px) scale(1.2); }
-                }
-                @keyframes float-blob-3 {
-                    0% { transform: translate(0, 0) scale(0.9); }
-                    50% { transform: translate(80px, -60px) scale(1.1); }
-                    100% { transform: translate(-40px, -120px) scale(1); }
-                }
-                
+
                 /* Background image crossfade slider */
                 .bg-slider-image {
                     position: absolute;
@@ -799,6 +549,9 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                         width: min(100%, calc((100vh - 70px) * 2.05));
                     }
                 }
+                @media (min-width: 769px) and (max-width: 992px) {
+                    .bg-slider-image.team-slide { top: 60px; height: calc(100% - 60px); }
+                }
                 @media (min-width: 769px) and (max-aspect-ratio: 5/4) {
                     .team-slide .team-slide-photo {
                         object-fit: contain;
@@ -821,54 +574,8 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                 .spin-ccw {
                     animation: rotate-ccw 9s linear infinite;
                 }
-                
-                /* Loader animations */
-                @keyframes scan-ring {
-                    0% { transform: rotate(0deg) scale(1); }
-                    50% { transform: rotate(180deg) scale(1.04); }
-                    100% { transform: rotate(360deg) scale(1); }
-                }
-                @keyframes logo-pulse {
-                    0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(24, 144, 255, 0.4); }
-                    50% { transform: scale(1.05); box-shadow: 0 0 20px 8px rgba(24, 144, 255, 0.2); }
-                    100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(24, 144, 255, 0.4); }
-                }
-                .loader-ring {
-                    animation: scan-ring 2.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-                    border: 3px solid transparent;
-                    border-top-color: #1890ff;
-                    border-bottom-color: #13c2c2;
-                }
-                .loader-logo {
-                    animation: logo-pulse 2s ease-in-out infinite;
-                }
-            `}</style>
 
-            {/* 1. Loading Screen */}
-            {loadingVisible && (
-                <div className={`loader-container ${loadingFade ? 'fade-out' : ''}`}>
-                    <div style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', width: 200, height: 200 }}>
-                        {/* CSS drawn scanner ring */}
-                        <div className="loader-ring" style={{ position: 'absolute', width: 170, height: 170, borderRadius: '50%' }} />
-                        <div
-                            aria-hidden="true"
-                            style={{
-                                position: 'absolute',
-                                width: 120,
-                                height: 120,
-                                borderRadius: '50%',
-                                background: 'conic-gradient(from 35deg, #1890ff, #13c2c2, #69c0ff, #1890ff)',
-                                boxShadow: 'inset 0 0 0 10px #fff, 0 14px 34px rgba(24, 144, 255, 0.22)',
-                            }}
-                        />
-                        {/* Logo image in public */}
-                        <TeamLogo size={120} priority className="loader-logo" />
-                    </div>
-                    <div className="showcase-font-body" style={{ marginTop: 14, fontSize: 13, color: '#8c8c8c', letterSpacing: 2 }}>
-                        Loading
-                    </div>
-                </div>
-            )}
+            `}</style>
 
             {/* 2. Global Ferrofluid background and first-screen image carousel container */}
             <div ref={carouselRef} className="aurora-container" style={{
@@ -881,11 +588,10 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                 background: 'transparent',
                 zIndex: 1
             }}>
-                <div className="noise-overlay" style={{ opacity: 0, transition: 'opacity 1s ease-in-out' }} />
 
                 {/* Background layers only visible on the first screen (fades out as you scroll down) */}
                 <div style={{
-                    opacity: activeIndex === 0 ? 1 : 0,
+                    opacity: heroVisible ? 1 : 0,
                     transition: 'opacity 0.8s ease-in-out',
                     width: '100%',
                     height: '100%',
@@ -893,7 +599,7 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                     zIndex: 2
                 }}>
                     {/* Welcome Slide Background (Slide 0) */}
-                    <div 
+                    <div
                         className={`bg-slider-image ${currentBgIndex === 0 ? 'active' : ''}`}
                         style={{
                             background: 'transparent',
@@ -935,23 +641,16 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                             />
                         ))
                     )}
-                    
-                    {/* Colorful Aurora Blobs floating around */}
-                    <div className="aurora-blob aurora-blue" style={{ opacity: 0, transition: 'opacity 1.5s ease-in-out' }} />
-                    <div className="aurora-blob aurora-purple" style={{ opacity: 0, transition: 'opacity 1.5s ease-in-out' }} />
-                    <div className="aurora-blob aurora-cyan" style={{ opacity: 0, transition: 'opacity 1.5s ease-in-out' }} />
+
                 </div>
             </div>
 
             <SiteHeader onBrandClick={() => scrollToSection(0)} />
 
             {/* 4. Free scrolling sections container */}
-            <div 
-                className="showcase-scroll-container"
-                onScroll={handleScroll}
-            >
+            <main className="showcase-scroll-container">
                 {/* Section 1: Hero Welcome Screen */}
-                <section ref={setSectionRef(0)} data-showcase-section="0" className={`showcase-section showcase-hero-section ${visibleSections.has(0) ? 'section-active' : ''}`} style={{ zIndex: 10, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <section id="home" ref={setSectionRef(0)} data-showcase-section="0" className={`showcase-section showcase-hero-section ${visibleSections.has(0) ? 'section-active' : ''}`} style={{ zIndex: 10, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <div style={{
                             background: 'transparent',
                             padding: '48px 40px',
@@ -962,45 +661,45 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                             flexDirection: 'column',
                             alignItems: 'center',
                             zIndex: 5,
-                            opacity: activeIndex === 0 && currentBgIndex === 0 ? 1 : 0,
-                            transform: activeIndex === 0 && currentBgIndex === 0 ? 'translateY(0)' : 'translateY(-20px)',
+                            opacity: welcomeVisible ? 1 : 0,
+                            transform: welcomeVisible ? 'translateY(0)' : 'translateY(-20px)',
                             transition: 'opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1)',
-                            pointerEvents: activeIndex === 0 && currentBgIndex === 0 ? 'auto' : 'none'
-                        }} className="reveal-item showcase-hero-content">
-                        <Tag 
+                            pointerEvents: welcomeVisible ? 'auto' : 'none'
+                        }} className="reveal-item showcase-hero-content" inert={!welcomeVisible}>
+                        <Tag
                             className="reveal-item showcase-hero-tag"
-                            style={{ 
-                                fontSize: 13, 
-                                padding: '4px 16px', 
-                                borderRadius: 20, 
-                                marginBottom: 20, 
-                                border: tagBorder, 
-                                background: tagBg, 
-                                color: tagTextColor, 
+                            style={{
+                                fontSize: 13,
+                                padding: '4px 16px',
+                                borderRadius: 20,
+                                marginBottom: 20,
+                                border: tagBorder,
+                                background: tagBg,
+                                color: tagTextColor,
                                 fontWeight: 600,
                                 transition: 'all 0.5s ease'
                             }}
                         >
                             北京电子科技学院 · ACM 校队
                         </Tag>
-                        
-                        <h1 
+
+                        <h1
                             className="reveal-item reveal-delay-1 showcase-font-title showcase-hero-title"
-                            style={{ 
-                                fontSize: 'calc(24px + 2.5vw)', 
-                                fontWeight: 800, 
-                                color: mainTitleColor, 
-                                lineHeight: 1.2, 
-                                margin: '0 0 16px 0', 
+                            style={{
+                                fontSize: 'calc(24px + 2.5vw)',
+                                fontWeight: 800,
+                                color: mainTitleColor,
+                                lineHeight: 1.2,
+                                margin: '0 0 16px 0',
                                 textShadow: mainTitleOutline,
                                 transition: 'all 0.5s ease'
                             }}
                         >
                             Welcome to <br/>
-                            <span 
-                                style={{ 
-                                    background: 'linear-gradient(90deg, #1890ff 0%, #13c2c2 100%)', 
-                                    WebkitBackgroundClip: 'text', 
+                            <span
+                                style={{
+                                    background: 'linear-gradient(90deg, #1890ff 0%, #13c2c2 100%)',
+                                    WebkitBackgroundClip: 'text',
                                     WebkitTextFillColor: 'transparent',
                                     WebkitTextStroke: gradientTextStroke,
                                     transition: 'all 0.5s ease'
@@ -1009,37 +708,29 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                                 BESTI ACM
                             </span>
                         </h1>
-                        
-                        <p 
+
+                        <p
                             className="reveal-item reveal-delay-2 showcase-font-title showcase-hero-subtitle"
-                            style={{ 
-                                fontSize: 'calc(14px + 0.6vw)', 
-                                color: subtitleColor, 
-                                fontWeight: 600, 
-                                letterSpacing: 3, 
-                                marginBottom: 36, 
+                            style={{
+                                fontSize: 'calc(14px + 0.6vw)',
+                                color: subtitleColor,
+                                fontWeight: 600,
+                                letterSpacing: 3,
+                                marginBottom: 36,
                                 textShadow: subtitleOutline,
                                 transition: 'all 0.5s ease'
                             }}
                         >
                             欢迎来到北京电子科技学院 ACM 校队
                         </p>
-                        
+
                         <div className="reveal-item reveal-delay-3 showcase-hero-action" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', justifyContent: 'center' }}>
-                            <Link href="/intro">
-                                <Button 
-                                    size="large" 
-                                    shape="round" 
-                                    style={infoBtnStyle}
-                                >
-                                    了解校队简介
-                                </Button>
-                            </Link>
+                            <Link href="/intro">了解校队简介</Link>
                         </div>
                     </div>
 
                     {/* Rotating SVG gears indicator at bottom */}
-                    <div className="reveal-item reveal-delay-4 showcase-scroll-cue" style={{
+                    <button type="button" aria-label="下滑查看荣誉墙" disabled={!welcomeVisible} className="reveal-item reveal-delay-4 showcase-scroll-cue" style={{
                             position: 'absolute',
                             bottom: '40px',
                             left: '50%',
@@ -1048,18 +739,18 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                             alignItems: 'center',
                             cursor: 'pointer',
                             zIndex: 30,
-                            opacity: activeIndex === 0 && currentBgIndex === 0 ? 1 : 0,
-                            transform: activeIndex === 0 && currentBgIndex === 0 ? 'translateX(-50%) translateY(0)' : 'translateX(-50%) translateY(20px)',
+                            opacity: welcomeVisible ? 1 : 0,
+                            transform: welcomeVisible ? 'translateX(-50%) translateY(0)' : 'translateX(-50%) translateY(20px)',
                             transition: 'opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1)',
-                            pointerEvents: activeIndex === 0 && currentBgIndex === 0 ? 'auto' : 'none'
+                            pointerEvents: welcomeVisible ? 'auto' : 'none'
                         }} onClick={() => scrollToSection(1)}>
-                        <div 
-                            style={{ 
-                                display: 'flex', 
-                                alignItems: 'center', 
-                                height: 40, 
-                                width: 80, 
-                                justifyContent: 'center', 
+                        <span
+                            style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                height: 40,
+                                width: 80,
+                                justifyContent: 'center',
                                 position: 'relative',
                                 filter: gearsShadow,
                                 transition: 'filter 0.5s ease'
@@ -1067,16 +758,16 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                         >
                             <SettingOutlined className="spin-cw" style={{ fontSize: 32, color: '#1890ff', position: 'absolute', left: 16 }} />
                             <SettingOutlined className="spin-ccw" style={{ fontSize: 20, color: '#13c2c2', position: 'absolute', left: 42, top: 4 }} />
-                        </div>
-                        <span 
-                            className="showcase-font-body" 
-                            style={{ 
-                                fontSize: 12, 
-                                color: scrollTextColor, 
-                                letterSpacing: 2, 
-                                marginTop: 4, 
-                                display: 'flex', 
-                                alignItems: 'center', 
+                        </span>
+                        <span
+                            className="showcase-font-body"
+                            style={{
+                                fontSize: 12,
+                                color: scrollTextColor,
+                                letterSpacing: 2,
+                                marginTop: 4,
+                                display: 'flex',
+                                alignItems: 'center',
                                 gap: 4,
                                 textShadow: scrollTextShadow,
                                 transition: 'all 0.5s ease'
@@ -1084,119 +775,74 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                         >
                             下滑探索 <ArrowDownOutlined style={{ fontSize: 10 }} />
                         </span>
-                    </div>
+                    </button>
                 </section>
 
                 {/* Section 2: Association Honors */}
-                <section ref={setSectionRef(1)} data-showcase-section="1" className={`showcase-section showcase-honors-section ${visibleSections.has(1) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
-                    <HomeHonors records={honorsList} bestIds={bestHonorIds} loadPhotos={visibleSections.has(1)} />
+                <section id="honor" ref={setSectionRef(1)} data-showcase-section="1" className={`showcase-section showcase-honors-section ${visibleSections.has(1) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
+                    <HomeHonors records={data.honors || []} bestIds={bestHonorIds} loadPhotos={visibleSections.has(1)} />
                 </section>
 
                 {/* Section 3: Association News */}
-                <section ref={setSectionRef(2)} data-showcase-section="2" className={`showcase-section ${visibleSections.has(2) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
+                <section id="notice" ref={setSectionRef(2)} data-showcase-section="2" className={`showcase-section ${visibleSections.has(2) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
                     <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 30, borderBottom: '1px solid rgba(0,0,0,0.06)', paddingBottom: 14 }} className="reveal-item showcase-section-heading-row">
-                            <div>
-                                <Title level={2} className="showcase-font-title" style={{ fontSize: '32px', fontWeight: 800, margin: 0 }}>校队公告</Title>
-                            </div>
-                            <Link href="/notice">
-                                <Button type="link" icon={<ArrowRightOutlined />} style={{ color: '#1890ff', fontSize: 15, fontWeight: 600 }}>
-                                    全部公告
-                                </Button>
-                            </Link>
+                        <div className="reveal-item showcase-section-heading-row">
+                            <h2>校队公告</h2>
+                            <Link href="/notice">全部公告 <ArrowRightOutlined /></Link>
                         </div>
-
-                        <Card className="reveal-item reveal-delay-1" variant="borderless" style={{ borderRadius:12 }}>
-                            {noticeList.length ? noticeList.slice(0,5).map(renderNoticeCard) : renderEmpty('暂无公告')}
+                        <Card className="reveal-item reveal-delay-1" variant="borderless">
+                            {data.notices?.length ? data.notices.map(renderNoticeCard) : renderEmpty(data.notices ? '暂无公告' : '公告暂时无法加载')}
                         </Card>
                     </div>
                 </section>
 
                 {/* Section 4: Trainings and Contests */}
-                <section ref={setSectionRef(3)} data-showcase-section="3" className={`showcase-section ${visibleSections.has(3) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
+                <section id="schedule" ref={setSectionRef(3)} data-showcase-section="3" className={`showcase-section ${visibleSections.has(3) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
                     <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 30, borderBottom: '1px solid rgba(0,0,0,0.06)', paddingBottom: 14 }} className="reveal-item showcase-section-heading-row">
-                            <div>
-                                <Title level={2} className="showcase-font-title" style={{ fontSize: '32px', fontWeight: 800, margin: 0 }}>近期安排</Title>
-                                <p style={{ color: '#8c8c8c', margin: '8px 0 0 0', fontSize: 14 }}>校队培训、统一组织赛事与个人自愿登记</p>
-                            </div>
-                            <Link href="/training">
-                                <Button type="link" icon={<ArrowRightOutlined />} style={{ color: '#1890ff', fontSize: 15, fontWeight: 600 }}>
-                                    查看培训
-                                </Button>
-                            </Link>
+                        <div className="reveal-item showcase-section-heading-row">
+                            <h2>近期安排</h2>
+                            <Link href="/team-space">个人自愿登记 <ArrowRightOutlined /></Link>
                         </div>
-
                         <div className="showcase-schedule-grid reveal-item reveal-delay-1">
-                            <div className="showcase-schedule-column">
-                                <Card style={{ height: '100%', borderRadius: 12, border: 'none', background: 'rgba(255,255,255,0.72)', backdropFilter: 'blur(8px)', boxShadow: '0 4px 20px rgba(0,0,0,0.025)' }} bodyStyle={{ padding: '22px 22px 16px' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                                        <div className="showcase-schedule-card-title" style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 18, fontWeight: 800, color: '#262626' }}>
-                                            <BookOutlined style={{ color: '#722ed1' }} /> 近期培训
-                                        </div>
-                                        <Link href="/training"><Button type="link" size="small" style={{ paddingInline: 0 }}>全部</Button></Link>
-                                    </div>
-                                    {trainingList.length > 0 ? trainingList.slice(0, 4).map(renderTrainingCard) : renderEmpty('暂无培训')}
-                                </Card>
-                            </div>
-                            <div className="showcase-schedule-column">
-                                <Card style={{ height: '100%', borderRadius: 12, border: 'none', background: 'rgba(255,255,255,0.72)', backdropFilter: 'blur(8px)', boxShadow: '0 4px 20px rgba(0,0,0,0.025)' }} bodyStyle={{ padding: '22px 22px 16px' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                                        <div className="showcase-schedule-card-title" style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 18, fontWeight: 800, color: '#262626' }}>
-                                            <TrophyOutlined style={{ color: '#faad14' }} /> 校队组织赛事
-                                        </div>
-                                        <Link href="/contest/signup"><Button type="link" size="small" style={{ paddingInline: 0 }}>全部</Button></Link>
-                                    </div>
-                                    {localEvents.length > 0 ? localEvents.slice(0, 4).map(renderLocalEventCard) : renderEmpty('暂无线下赛')}
-                                </Card>
-                            </div>
-                            <div className="showcase-schedule-column">
-                                <Card style={{ height: '100%', borderRadius: 12, border: 'none', background: 'rgba(255,255,255,0.72)', backdropFilter: 'blur(8px)', boxShadow: '0 4px 20px rgba(0,0,0,0.025)' }} bodyStyle={{ padding: '22px 22px 16px' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                                        <div className="showcase-schedule-card-title" style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 18, fontWeight: 800, color: '#262626' }}>
-                                            <GlobalOutlined style={{ color: '#13c2c2' }} /> 个人自愿登记
-                                        </div>
-                                        <Link href="/team-space"><Button type="link" size="small" style={{ paddingInline: 0 }}>全部</Button></Link>
-                                    </div>
-                                    <p style={{lineHeight:1.9}}>其他比赛由成员自愿登记。</p><Link href="/competitions">查看赛事范围与登记方式 →</Link>
-                                </Card>
-                            </div>
+                            <Card variant="borderless">
+                                <div className="showcase-schedule-heading">
+                                    <h3><BookOutlined /> 近期培训</h3>
+                                    <Link href="/training">全部培训</Link>
+                                </div>
+                                {data.trainings?.length ? data.trainings.map(renderTrainingCard) : renderEmpty(data.trainings ? '暂无培训' : '培训暂时无法加载')}
+                            </Card>
+                            <Card variant="borderless">
+                                <div className="showcase-schedule-heading">
+                                    <h3><TrophyOutlined /> 校队组织赛事</h3>
+                                    <Link href="/competitions">全部赛事</Link>
+                                </div>
+                                {data.events?.length ? data.events.map(renderLocalEventCard) : renderEmpty(data.events ? '暂无赛事' : '赛事暂时无法加载')}
+                            </Card>
                         </div>
                     </div>
                 </section>
 
-                {/* Section 5: Association Members */}
-                <section ref={setSectionRef(4)} data-showcase-section="4" className={`showcase-section ${visibleSections.has(4) ? 'section-active' : ''}`} style={{ zIndex: 10 }}>
+                <section id="member" ref={setSectionRef(4)} data-showcase-section="4" className={`showcase-section ${visibleSections.has(4) ? 'section-active' : ''}`}>
                     <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%' }}>
-                        <div style={{ textAlign: 'center', marginBottom: 32 }} className="reveal-item">
-                            <Title level={2} className="showcase-font-title" style={{ fontSize: '32px', fontWeight: 800, letterSpacing: 2 }}>校队成员</Title>
-                            <p style={{ color: '#8c8c8c', margin: '8px 0 0 0', fontSize: 14 }}>一起训练、比赛，记录每一段校队经历</p>
-                            <div style={{ width: 48, height: 4, background: '#13c2c2', margin: '12px auto 0', borderRadius: 2 }} />
+                        <div className="reveal-item showcase-section-heading-row">
+                            <h2>校队成员</h2>
+                            <Link href="/member">历届校队成员 <ArrowRightOutlined /></Link>
                         </div>
 
                         {cadreList.length === 0 ? (
                             <div className="reveal-item reveal-delay-1">
-                                <Empty description="暂无成员职务数据" />
+                                <Empty description={data.members ? '暂无成员职务数据' : '成员暂时无法加载'} />
                             </div>
                         ) : (
                             <>
                                 {/* Department Switch Tabs */}
                                 <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginBottom: 22, flexWrap: 'wrap' }} className="reveal-item reveal-delay-1">
-                                    {Array.from(new Set(cadreList.map(m => memberRoleKey(m.department, m.position))))
-                                        .sort((a, b) => {
-                                            const defaultDeptOrder = memberRoles.map(role => role.value);
-                                            const indexA = defaultDeptOrder.indexOf(a);
-                                            const indexB = defaultDeptOrder.indexOf(b);
-                                            if (indexA !== -1 && indexB !== -1) return indexA - indexB;
-                                            if (indexA !== -1) return -1;
-                                            if (indexB !== -1) return 1;
-                                            return a.localeCompare(b);
-                                        })
-                                        .map(dept => (
-                                            <Button 
+                                    {departments.map(dept => (
+                                            <Button
                                                 key={dept}
                                                 type={selectedDept === dept ? "primary" : "default"}
                                                 shape="round"
+                                                aria-pressed={selectedDept === dept}
                                                 onClick={() => setSelectedDept(dept)}
                                                 style={selectedDept === dept ? {
                                                     background: 'linear-gradient(135deg, #13c2c2 0%, #1890ff 100%)',
@@ -1218,7 +864,7 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                                 </div>
 
                                 {/* Active Department Members Grid */}
-                                <Row gutter={[20, 20]} className="reveal-item reveal-delay-2 showcase-cadres-scroll" justify="center" style={{ maxHeight: '55vh', overflowY: 'auto', padding: '10px 4px' }}>
+                                <Row gutter={[20, 20]} className="reveal-item reveal-delay-2 showcase-cadres-scroll" justify="center" style={{ maxHeight: 'max(380px, 55vh)', overflowY: 'auto', padding: '10px 4px' }}>
                                     {visibleCadres.map(member => (
                                         <Col xs={24} sm={12} md={6} key={member.key}>
                                             <MemberCard member={member} />
@@ -1227,55 +873,11 @@ const ShowcaseHome: React.FC<ShowcaseProps> = ({
                                 </Row>
                             </>
                         )}
-                        
-                        <div style={{ textAlign: 'center', marginTop: 32 }} className="reveal-item reveal-delay-2">
-                            <Link href="/member">
-                                <Button 
-                                    type="dashed" 
-                                    shape="round" 
-                                    icon={<UserOutlined />} 
-                                    style={{ padding: '0 24px', height: 40, background: 'rgba(255,255,255,0.5)', borderColor: '#d9d9d9' }}
-                                >
-                                    了解历届校队成员
-                                </Button>
-                            </Link>
-                        </div>
+
                     </div>
                 </section>
 
-            </div>
-
-            {/* Global Loader CSS injection */}
-            <style>{`
-                .loader-container {
-                    position: fixed;
-                    top: 0;
-                    left: 0;
-                    width: 100%;
-                    height: 100%;
-                    background: #ffffff;
-                    display: flex;
-                    flex-direction: column;
-                    justify-content: center;
-                    align-items: center;
-                    z-index: 9999;
-                    transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1);
-                }
-                .loader-container.fade-out {
-                    opacity: 0;
-                    pointer-events: none;
-                }
-                .noise-overlay {
-                    position: absolute;
-                    top: 0;
-                    left: 0;
-                    width: 100%;
-                    height: 100%;
-                    pointer-events: none;
-                    z-index: 3;
-                    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-                }
-            `}</style>
+            </main>
         </div>
     );
 };

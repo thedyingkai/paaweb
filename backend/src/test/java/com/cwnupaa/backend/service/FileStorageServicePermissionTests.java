@@ -15,10 +15,24 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 这些用例锁住"JDK 临时文件 0600 被 Files.move 带到目标文件"导致的 403 回归。
  */
 class FileStorageServicePermissionTests {
+    @org.junit.jupiter.api.io.TempDir Path temp;
+
+    private boolean posix() throws Exception {
+        return Files.getFileStore(temp).supportsFileAttributeView("posix");
+    }
+
+    @Test
+    void gatewayCanReadFilesEvenWithoutPosixPermissions() throws Exception {
+        Path file=Files.writeString(temp.resolve("readable.txt"),"content");
+        FileStorageService.makeReadableByGateway(file);
+        assertThat(FileStorageService.ensureReadableByGateway(temp,file)).isTrue();
+        assertThat(Files.readString(file)).isEqualTo("content");
+    }
 
     @Test
     void storedFileAndItsDirectoryBecomeReadableByGateway() throws Exception {
-        Path dir = Files.createTempDirectory("cwnupaa-perm-");
+        org.junit.jupiter.api.Assumptions.assumeTrue(posix(),"POSIX file permissions required");
+        Path dir = Files.createDirectory(temp.resolve("attachments"));
         Path file = dir.resolve("attachment.doc");
         Files.write(file, "content".getBytes());
         // Files.createTempFile + Files.move 之后的真实权限
@@ -32,7 +46,8 @@ class FileStorageServicePermissionTests {
 
     @Test
     void legacyRestrictedFileIsRepairedBeforeNginxHandoff() throws Exception {
-        Path base = Files.createTempDirectory("cwnupaa-uploads-");
+        org.junit.jupiter.api.Assumptions.assumeTrue(posix(),"POSIX file permissions required");
+        Path base = Files.createDirectory(temp.resolve("uploads"));
         Path nested = base.resolve("id-photos");
         Files.createDirectories(nested);
         Path file = nested.resolve("card.jpg");
@@ -50,7 +65,8 @@ class FileStorageServicePermissionTests {
 
     @Test
     void alreadyReadableFileIsLeftUntouched() throws Exception {
-        Path base = Files.createTempDirectory("cwnupaa-uploads-");
+        org.junit.jupiter.api.Assumptions.assumeTrue(posix(),"POSIX file permissions required");
+        Path base = Files.createDirectory(temp.resolve("uploads"));
         Path file = base.resolve("notice.pdf");
         Files.write(file, "content".getBytes());
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));

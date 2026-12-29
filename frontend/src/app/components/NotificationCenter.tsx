@@ -7,6 +7,7 @@ import { Badge, Popover, List, Typography, Tag, Button, Empty, Spin, Segmented }
 import { BellOutlined, CheckCircleOutlined, DownOutlined, UpOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import dayjs from 'dayjs';
+import { AUTH_SYNC_HEADER } from '@/utils/auth';
 
 const { Text } = Typography;
 
@@ -29,7 +30,7 @@ export const NotificationTypeMap: Record<number, { label: string; color: string 
   5: { label: 'CP Tracker', color: 'green' },
 };
 
-const NotificationCenter: React.FC = () => {
+const NotificationCenter = ({ userId }: { userId: number }) => {
   const [visible, setVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [list, setList] = useState<NotificationVO[]>([]);
@@ -48,61 +49,24 @@ const NotificationCenter: React.FC = () => {
       return true;
     });
   }, [list, filterType]);
-  const [userId, setUserId] = useState<number | null>(null);
-
-  useEffect(() => {
-    // Read user from localStorage in client-side
-    if (typeof window !== 'undefined') {
-      try {
-        const userInfoStr = localStorage.getItem('user_info');
-        if (userInfoStr) {
-          const u = JSON.parse(userInfoStr);
-          if (u && u.userId) setUserId(Number(u.userId));
-        }
-      } catch (e) {
-        console.error("Failed to parse user info", e);
-      }
-    }
-  }, []);
-
-  const fetchUnreadCount = async () => {
+  // The header owns the signed-in identity. A different account gets a new notification list.
+  const fetchUnreadCount = async (signal?: AbortSignal) => {
     try {
-      const res = await axios.get<{ code: number; data: number }>(
-        `/api/notification/unread-count?_t=${Date.now()}`,
-        { withCredentials: true }
+      const { data } = await axios.get<{ code: number; data: number }>(
+        '/api/notification/unread-count',
+        { withCredentials: true, signal, headers: { 'Cache-Control': 'no-cache', [AUTH_SYNC_HEADER]: '1' } }
       );
-      if (res.data.code === 200) {
-        const count = typeof res.data.data === 'number' ? res.data.data : parseInt(res.data.data as unknown as string, 10) || 0;
-        setUnreadCount(count);
-      }
-    } catch (e: any) {
-      console.error("获取未读数失败", e);
-      console.error("未读数接口报错:", e.response?.status, e.response?.data);
+      if (data.code === 200 && !signal?.aborted) setUnreadCount(Math.max(0, Number(data.data) || 0));
+    } catch {
+      // An expired session is handled centrally. A temporary outage keeps the last known count.
     }
   };
 
   useEffect(() => {
-    if (!userId) return;
-    fetchUnreadCount();
-
-    // Listen for auth-state-change to update unreadCount/user
-    const handleAuthChange = () => {
-      try {
-        const userInfoStr = localStorage.getItem('user_info');
-        if (userInfoStr) {
-          const u = JSON.parse(userInfoStr);
-          if (u && u.userId) setUserId(Number(u.userId));
-        } else {
-          setUserId(null);
-        }
-      } catch {}
-    };
-    window.addEventListener('auth-state-change', handleAuthChange);
-
-    return () => {
-      window.removeEventListener('auth-state-change', handleAuthChange);
-    };
-  }, [userId]);
+    const controller = new AbortController();
+    void fetchUnreadCount(controller.signal);
+    return () => controller.abort();
+  }, []);
 
   // ClientRuntime owns the single SSE connection and fans notification events
   // out to this UI component.
@@ -111,7 +75,7 @@ const NotificationCenter: React.FC = () => {
 
     const handleRealtimeNotification = (event: Event) => {
       const newMsg = (event as CustomEvent<NotificationVO>).detail;
-      if (!newMsg?.msgId) return;
+      if (!newMsg?.msgId || Number(newMsg.receiverId) !== Number(userId)) return;
       setUnreadCount(prev => prev + 1);
       setList(prev => {
         if (prev.some(msg => msg.msgId === newMsg.msgId)) return prev;
@@ -205,7 +169,8 @@ const NotificationCenter: React.FC = () => {
 
     if (item.isRead === 0) {
       try {
-        await axios.post(`/api/notification/read/${item.msgId}`, null, { withCredentials: true });
+        const { data } = await axios.post(`/api/notification/read/${item.msgId}`, null, { withCredentials: true });
+        if (data.code !== 200) return;
         setUnreadCount(prev => Math.max(0, prev - 1));
         setList(prev => prev.map(msg =>
           msg.msgId === item.msgId ? { ...msg, isRead: 1 } : msg
@@ -219,7 +184,8 @@ const NotificationCenter: React.FC = () => {
 
   const handleMarkAllRead = async () => {
     try {
-      await axios.post('/api/notification/read-all', null, { withCredentials: true });
+      const { data } = await axios.post('/api/notification/read-all', null, { withCredentials: true });
+      if (data.code !== 200) return;
       setUnreadCount(0);
       setList(prev => prev.map(msg => ({ ...msg, isRead: 1 })));
     } catch (e: any) {
@@ -357,7 +323,8 @@ const NotificationCenter: React.FC = () => {
       getPopupContainer={(triggerNode) => triggerNode.parentElement || document.body}
     >
       <Badge count={unreadCount} overflowCount={99} size="small" offset={[-2, 2]}>
-        <button className="notification-trigger-btn" type="button">
+        <button className="notification-trigger-btn" type="button" aria-expanded={visible}
+          aria-label={unreadCount ? `消息通知，${unreadCount} 条未读` : '消息通知'}>
           <BellOutlined style={{ fontSize: 17 }} />
         </button>
       </Badge>

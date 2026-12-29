@@ -1,0 +1,32 @@
+.panel { min-width: 0; }
+.dates, .member, .parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: center;
+}
+.dates { font-size: 13px; color: #516984; }
+.dates, .breakdown { font-variant-numeric: tabular-nums; }
+.title, .member strong { overflow-wrap: anywhere; }
+.member strong { color: #183755; }
+.member > span:first-of-type { color: #165ba4; font-weight: 600; }
+.breakdown .total {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: none;
+  border-radius: 10px;
+  background: #eff6ff;
+  text-align: center;
+}
+.breakdown .total > span { margin: 0; font-size: 13px; }
+.total b { display: block; font-size: 18px; color: #243f60; }
+.total span:last-child b { color: #1156c8; }
+@media (max-width: 640px) {
+  .panel :global(.tp-help).filters { gap: 8px; }
+  .panel :global(.tp-help).filters :global(.ant-select) { flex: 1 1 128px; min-width: 0; }
+  .panel :global(.tp-scroll) table { min-width: 800px; }
+  .panel :global(.tp-scroll) table :is(th,td) { min-width: 70px; padding: 10px 8px; white-space: nowrap; }
+  .panel :global(.tp-scroll) table :global(.tp-pin) { min-width: 100px; padding-left: 8px; white-space: normal; }
+  .member, .parts { gap: 4px 10px; }
+  .parts > span { flex: 1 0 auto; }
+}

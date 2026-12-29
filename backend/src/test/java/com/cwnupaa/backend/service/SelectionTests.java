@@ -102,7 +102,8 @@ class SelectionTests {
                 CREATE TABLE university(university_id int, university_name text);
                 CREATE TABLE besti_honor_link(id bigint,user_id bigint,status text,real_name text,student_number text,school_name text);
                 CREATE TABLE besti_member_record(user_id bigint,kind text,status text,family text,contest_stage text,
-                  history_link_id bigint,start_date date);
+                  history_link_id bigint,start_date date,import_batch_id bigint);
+                CREATE TABLE besti_result_identity(batch_id bigint,user_id bigint,real_name text,student_number text);
                 CREATE TABLE certificate_verify(user_id bigint,status text);
                 CREATE TABLE event(event_id bigint PRIMARY KEY,name text,type text,signup_mode text,is_team smallint,
                   status smallint,event_start timestamp);
@@ -161,6 +162,16 @@ class SelectionTests {
             assertTrue(row.members().getLast().pending());
             assertEquals(1,row.requests().size());
             assertTrue(app.standings(2025,when).isEmpty());
+            db.execute("""
+                UPDATE besti_plan_entry SET verified_by=NULL,trained_at='2027-03-22'
+                  WHERE practice_name='ABC Test';
+                """);
+            assertEquals(0,app.standings(2027,when).getFirst().pendingVp());
+            db.execute("UPDATE besti_plan_entry SET trained_at='2027-03-19',lineup='1,2,4' WHERE practice_name='ABC Test'");
+            assertEquals(0,app.standings(2027,when).getFirst().pendingVp());
+            db.execute("UPDATE besti_plan_entry SET lineup='1,2,3' WHERE practice_name='ABC Test'");
+            assertEquals(1,app.standings(2027,when).getFirst().pendingVp());
+            db.execute("UPDATE besti_plan_entry SET verified_by=1 WHERE practice_name='ABC Test'");
             db.execute("UPDATE besti_plan_entry SET practice_name='NEXT' WHERE trained_at>='2027-03-21'");
             assertEquals(100,app.standings(2027,when).getFirst().vp());
             db.execute("UPDATE besti_plan_team SET name='changed',first_invite='2027-03-17',captain=2,first_id=1");

@@ -10,12 +10,14 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+  award-ocr:
+    logging: *bounded_logs
   backend:
-    image: paaweb-school-backend:20261229-besti-r60
+    image: paaweb-school-backend:20261229-besti-r64
     mem_limit: 1024m
     logging: *bounded_logs
   frontend:
-    image: paaweb-school-frontend:20261229-besti-r60
+    image: paaweb-school-frontend:20261229-besti-r65
     mem_limit: 768m
     environment:
       NODE_OPTIONS: --max-old-space-size=384

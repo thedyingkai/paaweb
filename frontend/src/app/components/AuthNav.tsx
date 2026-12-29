@@ -4,35 +4,18 @@ import { Avatar, Button, Dropdown, Space, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
 import { LoginOutlined, LogoutOutlined, SearchOutlined, UserAddOutlined, UserOutlined } from '@ant-design/icons';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { logout, readStoredUser } from '@/utils/auth';
+import { logout, type StoredUserInfo } from '@/utils/auth';
 
 import NotificationCenter from './NotificationCenter';
 
-interface UserInfo {
-  userId?: number;
-  userName?: string;
-  userAccount?: string;
-  realName?: string;
-  avatarUrl?: string;
+interface AuthNavProps {
+  user: StoredUserInfo | null;
+  isAdmin: boolean;
+  profileHref: string | null;
 }
 
-const AuthNav = ({ isAdmin = false }: { isAdmin?: boolean }) => {
+const AuthNav = ({ user, isAdmin, profileHref }: AuthNavProps) => {
   const router = useRouter();
-  const [user, setUser] = useState<UserInfo | null>(null);
-
-  useEffect(() => {
-    const readUser = () => {
-      setUser(readStoredUser());
-    };
-    readUser();
-    window.addEventListener('storage', readUser);
-    window.addEventListener('auth-state-change', readUser);
-    return () => {
-      window.removeEventListener('storage', readUser);
-      window.removeEventListener('auth-state-change', readUser);
-    };
-  }, []);
 
   if (!user) {
     return (
@@ -60,20 +43,18 @@ const AuthNav = ({ isAdmin = false }: { isAdmin?: boolean }) => {
   const items: MenuProps['items'] = [
     ...(isAdmin ? [{ key: 'admin', label: '控制面板', onClick: () => router.push('/admin') }] : []),
     { key: 'team-space', label: '参赛档案', onClick: () => router.push('/team-space') },
-    { key: 'community', label: '校队交流区', onClick: () => router.push('/community') },
-    {
+    ...(profileHref ? [{
       key: 'profile',
       icon: <UserOutlined />,
       label: '个人主页',
-      onClick: () => router.push(`/profile/${user.userId || ''}`)
-    },
+      onClick: () => router.push(profileHref),
+    }] : []),
     {
       key: 'logout',
       icon: <LogoutOutlined />,
       danger: true,
       label: '退出登录',
       onClick: () => {
-        setUser(null);
         // 退出登录必须同时让服务端会话失效，否则会话仍然有效可被复用。
         void logout().finally(() => router.push('/'));
       }
@@ -91,11 +72,11 @@ const AuthNav = ({ isAdmin = false }: { isAdmin?: boolean }) => {
           onClick={() => router.push('/search')}
         />
       </Tooltip>
-      <NotificationCenter />
+      {user.userId && <NotificationCenter key={user.userId} userId={user.userId} />}
       <Dropdown menu={{ items }} trigger={['click']} placement="bottomRight">
         <button className="auth-user-trigger" type="button" aria-label="账户菜单" aria-haspopup="menu">
           <Avatar src={user.avatarUrl} icon={<UserOutlined />} size={34} />
-          <span title={name}>{name}</span>
+          <span className="auth-user-name" title={name}>{name}</span>
         </button>
       </Dropdown>
     </Space>

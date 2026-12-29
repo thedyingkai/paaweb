@@ -1,0 +1,302 @@
+.page,
+.preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  overflow-wrap: anywhere;
+  color: #18334c;
+}
+
+.page {
+  padding-top: 6px;
+}
+
+.heading,
+.settings,
+.source,
+.toolbar,
+.filterBar,
+.commitBar,
+.options,
+.urlForm,
+.urlFields,
+.resultActions,
+.filters,
+.date {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.heading,
+.settings,
+.source,
+.filterBar,
+.commitBar {
+  justify-content: space-between;
+}
+
+.heading,
+.settings,
+.toolbar,
+.filterBar,
+.commitBar,
+.options,
+.resultActions,
+.filters {
+  flex-wrap: wrap;
+}
+
+.settings > :global(.ant-segmented) {
+  width: min(100%, 388px);
+  background: #ddeaf5;
+}
+
+.urlForm label {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+
+.dates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px;
+  gap: 10px;
+  border: 1px solid #ccdeef;
+  border-radius: 10px;
+  background: #f5faff;
+}
+
+.date {
+  justify-content: space-between;
+}
+
+.date label {
+  min-width: 0;
+}
+
+.date label span {
+  display: block;
+}
+
+.date :global(.ant-picker) {
+  flex-shrink: 0;
+  width: 182px;
+}
+
+.upload :global(.ant-upload.ant-upload-drag) {
+  background: rgba(255, 255, 255, .78);
+  border-color: #98b7d1;
+}
+
+.upload :global(.ant-upload.ant-upload-drag) :global(.ant-upload-btn) {
+  padding: 38px 16px;
+  line-height: 1.8;
+  color: #425e76;
+}
+
+.cloud {
+  color: #1677ff;
+  font-size: 36px;
+}
+
+.prompt {
+  margin: 6px 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: #18334c;
+}
+
+.detail,
+.limit {
+  color: #536b80;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.limit {
+  margin-top: 4px;
+}
+
+.urlFields {
+  flex: 1;
+  gap: 8px;
+}
+
+.page summary {
+  cursor: pointer;
+  width: fit-content;
+  max-width: 100%;
+  font-weight: 500;
+  line-height: 1.8;
+}
+
+.page summary:hover,
+.resultActions a {
+  color: #0958d9;
+}
+
+.guide p {
+  margin-top: 6px;
+  color: #425e76;
+  line-height: 1.6;
+}
+
+.history {
+  border-top: 1px solid #d0e0ec;
+  padding-top: 14px;
+}
+
+.history .source {
+  margin: 8px 0;
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+  gap: 12px;
+  padding: 30px 0;
+  width: min(100%, 480px);
+  margin-inline: auto;
+}
+
+.progress > *,
+.source > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.preview {
+  gap: 12px;
+}
+
+.toolbar h3 {
+  font-size: 18px;
+}
+
+.summary {
+  color: #425e76;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.filters {
+  gap: 4px;
+}
+
+.search {
+  width: 230px;
+  max-width: 100%;
+}
+
+.table :global(.ant-table-cell) {
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.table :global(.ant-table-selection-column) {
+  vertical-align: middle;
+}
+
+.table :global(.ant-pagination) {
+  margin-block: 12px 0;
+}
+
+.star {
+  margin-right: 4px;
+  color: #b76a00;
+}
+
+.mobileRecord {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.options {
+  gap: 4px;
+}
+
+.commitBar {
+  padding-block: 4px;
+}
+
+.resultActions {
+  justify-content: center;
+  gap: 16px;
+}
+
+@media (max-width: 767px) {
+  .page {
+    padding-top: 0;
+    gap: 14px;
+  }
+
+  .heading h2:global(.ant-typography) {
+    font-size: 22px;
+  }
+
+  .settings > :global(.ant-segmented),
+  .date,
+  .urlFields,
+  .search,
+  .commitBar > button {
+    width: 100%;
+  }
+
+  .date {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .date :global(.ant-picker) {
+    width: 100%;
+  }
+
+  .settings :global(.ant-segmented-item-label) {
+    padding-inline: 4px;
+    font-size: 14px;
+  }
+
+  .urlForm {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .upload :global(.ant-upload.ant-upload-drag) :global(.ant-upload-btn) {
+    padding: 24px 12px;
+  }
+
+  .filterBar {
+    display: grid;
+    grid-template-columns: minmax(126px, 40%) minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .filterBar > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .table :global(.ant-table-selection-column) {
+    vertical-align: top;
+  }
+
+  .page :global(.ant-alert) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .page :global(.ant-alert-content) {
+    min-width: 65%;
+  }
+
+  .page :global(.ant-result) {
+    padding: 24px 0;
+  }
+}

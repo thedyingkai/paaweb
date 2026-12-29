@@ -23,8 +23,11 @@ export function competitionScore(lines: CompetitionPoint[] | undefined, family: 
 
 export type RatingHistoryItem = {
   termName?: string;
+  startTime?: string;
   contestName?: string;
   ratingAll?: number;
+  ratingContest?: number;
+  ratingCertificate?: number;
   ratingPractice?: number;
   competitionDetails?: CompetitionPoint[];
 };
@@ -35,4 +38,15 @@ export function ratingValue(record: RatingHistoryItem, series: RatingSeries) {
   if (series === '总分') return record.ratingAll ?? 0;
   if (series === '刷题') return record.ratingPractice ?? 0;
   return competitionScore(record.competitionDetails, series);
+}
+
+// Keep the five series stable. Older snapshots can have totals without event lines.
+export function ratingExtras(record: RatingHistoryItem) {
+  let other = 0;
+  let accounted = record.ratingPractice ?? 0;
+  for (const line of record.competitionDetails ?? []) {
+    accounted += line.points;
+    if (!competitionFamilies.some(family => family === line.family)) other += line.points;
+  }
+  return { other, unitemized: Math.max(0, (record.ratingAll ?? 0) - accounted) };
 }

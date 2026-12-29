@@ -3,6 +3,7 @@ package com.cwnupaa.backend.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.cwnupaa.backend.entity.*;
 import com.cwnupaa.backend.mapper.*;
+import com.cwnupaa.backend.utils.BestiRecordPolicy;
 import com.cwnupaa.backend.vo.BoardVO;
 import com.cwnupaa.backend.vo.LeaderboardVO;
 import com.cwnupaa.backend.vo.CompetitionPoint;
@@ -61,15 +62,28 @@ public class RatingService {
     @Autowired private CertificateIdentityService certificateIdentityService;
     @Autowired private MemberAwardRatingService memberAwardRatingService;
 
+    private record Credit(long userId, LocalDateTime time, CompetitionPoint detail, boolean contest) {
+        void apply(Map<Long,RatingComposition> ratings) {
+            var rating=ratings.get(userId);
+            if (rating==null || detail.points()<=0) return;
+            if (contest) rating.setRatingContest(rating.getRatingContest()+detail.points());
+            else rating.setRatingCertificate(rating.getRatingCertificate()+detail.points());
+            rating.getCompetitionDetails().add(detail);
+        }
+    }
+    private record Ledger(List<Long> users,List<Credit> credits) {}
+
     @Transactional(rollbackFor = Exception.class)
     public synchronized void refreshAllRatings() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = SelectionService.now();
         var terms = termMapper.selectList(new QueryWrapper<Term>()
-                .le("start_time", now.toLocalDate()).orderByDesc("start_time").last("LIMIT 10"));
-        Map<Long,RatingComposition> current = scoresAt(now);
+                .le("start_time", now.toLocalDate()).orderByDesc("start_time"));
+        // Resolve identities, awards and external boards once, including corrections to old terms.
+        var ledger=loadLedger(now);
+        Map<Long,RatingComposition> current = scoresAt(ledger,now);
         for (Term term : terms) {
             LocalDateTime end = term.getEndTime() == null ? now : term.getEndTime().atTime(java.time.LocalTime.MAX);
-            saveTermRecord(term.getTermId(), end.isBefore(now) ? scoresAt(end) : current);
+            saveTermRecord(term.getTermId(), end.isBefore(now) ? scoresAt(ledger,end) : current);
         }
         saveComposition(current);
     }
@@ -78,6 +92,10 @@ public class RatingService {
      * not by the day the member supplied their evidence. No writes on preview. */
     @Transactional(readOnly = true)
     public Map<Long,RatingComposition> scoresAt(LocalDateTime cutoff) {
+        return scoresAt(loadLedger(cutoff),cutoff);
+    }
+
+    private Ledger loadLedger(LocalDateTime cutoff) {
         List<Users> allUsers = userMapper.selectList(null);
         List<Long> allUserIds = allUsers.stream().map(Users::getUserId).collect(Collectors.toList());
 
@@ -135,8 +153,25 @@ public class RatingService {
             new QueryWrapper<CertificateVerify>().eq("status", "approved")).stream()
             .filter(v -> occurred(v.getTime(),v.getCreateTime(),cutoff)).toList();
 
+        var since = LocalDateTime.of(1970,1,1,0,0);
+        var credits=new ArrayList<Credit>();
+        var credited = new MemberAwardRatingService.CreditedAwards();
+        calculateContestScoreInScope(since,cutoff,credits,categoryMap);
+        // Prefer the verified structured result over a duplicate certificate with only a title.
+        for (var award : memberAwardRatingService.approvedAwards()) {
+            if (award.date()==null || !award.date().atStartOfDay().isAfter(since)
+                    || award.date().isAfter(cutoff.toLocalDate())) continue;
+            if (!credited.add(award.key())) continue;
+            credits.add(new Credit(award.userId(),award.date().atStartOfDay(),award.detail(),false));
+        }
+        calculateCertificateScoreInTerm(0L,credits,grantsByTerm,Map.of(0L,verified),
+                levelScoreMap,levelMap,certificateLevels,certTypeMap,issueMap,credited);
+        return new Ledger(allUserIds,credits);
+    }
+
+    private Map<Long,RatingComposition> scoresAt(Ledger ledger, LocalDateTime cutoff) {
         Map<Long, RatingComposition> runningRatings = new HashMap<>();
-        for (Long uid : allUserIds) {
+        for (Long uid : ledger.users()) {
             RatingComposition rc = new RatingComposition();
             rc.setUserId(uid);
             rc.setRatingContest(0);
@@ -146,13 +181,9 @@ public class RatingService {
             runningRatings.put(uid, rc);
         }
 
-        var since = LocalDateTime.of(1970,1,1,0,0);
-        var credited = new HashSet<String>();
-        calculateContestScoreInScope(since,cutoff,runningRatings,categoryMap);
-        // Prefer the verified structured result over a duplicate certificate with only a title.
-        calculateMemberAwardScore(since,cutoff,runningRatings,memberAwardRatingService.approvedAwards(),credited);
-        calculateCertificateScoreInTerm(0L,runningRatings,grantsByTerm,Map.of(0L,verified),
-                levelScoreMap,levelMap,certificateLevels,certTypeMap,issueMap,credited);
+        for (var credit : ledger.credits()) {
+            if (credit.time()==null || !credit.time().isAfter(cutoff)) credit.apply(runningRatings);
+        }
         for (var stat : ojPracticeRecordMapper.selectPersonalSolves(cutoff)) {
             var rating = runningRatings.get(((Number)stat.get("user_id")).longValue());
             if (rating != null) rating.setRatingPractice(practicePoints(((Number)stat.get("solved_count")).longValue()));
@@ -170,47 +201,29 @@ public class RatingService {
         return day != null ? !day.isAfter(cutoff.toLocalDate()) : fallback == null || !fallback.isAfter(cutoff);
     }
 
-    private void calculateMemberAwardScore(LocalDateTime start,LocalDateTime end,Map<Long,RatingComposition> ratings,
-                                           List<MemberAwardRatingService.Award> awards,Set<String> credited) {
-        for (var award : awards) {
-            var rating=ratings.get(award.userId());
-            if (rating==null || award.date()==null) continue;
-            var date=award.date().atStartOfDay();
-            if (!date.isAfter(start) || date.isAfter(end)) continue;
-            if (award.key()!=null && !credited.add(award.key())) continue;
-            creditAward(rating,award.detail());
-        }
-    }
-
-    private static void creditAward(RatingComposition rating, CompetitionPoint detail) {
-        if (detail.points()<=0) return;
-        rating.setRatingCertificate(rating.getRatingCertificate()+detail.points());
-        rating.getCompetitionDetails().add(detail);
-    }
-
     private static CompetitionPoint certificatePoints(String title, LocalDate date, CertificateLevel level,
                                                        String division, String project, String medal, int base) {
         return CompetitionPoints.award(null,title,date,null,division,level==null?null:level.getLevelType(),
             level==null?null:level.getRankType(),medal,false,project,base);
     }
 
-    private void calculateContestScoreInScope(LocalDateTime start, LocalDateTime end, Map<Long, RatingComposition> ratings, Map<Long, ContestCategory> categoryMap) {
+    private void calculateContestScoreInScope(LocalDateTime start, LocalDateTime end, List<Credit> credits, Map<Long, ContestCategory> categoryMap) {
         List<Event> events = eventMapper.selectList(new QueryWrapper<Event>().eq("status", 1));
         for (Event parent : events) {
-            if (MemberAwardRatingService.isTraining(parent.getName())) continue;
+            if (MemberAwardRatingService.excluded(parent.getName())) continue;
             Long boardId = externalBoardService.ratingBoardId(parent.getEventId());
             if (boardId == null) continue;
             Event event = externalBoardService.boardEvent(boardId);
             LocalDateTime finished = event.getActualEndTime();
-            if (finished == null || !finished.isAfter(start) || finished.isAfter(end) || finished.isAfter(LocalDateTime.now())) continue;
-            calculateEventScoresAndAdd(event, boardId, ratings, categoryMap);
+            if (finished == null || !finished.isAfter(start) || finished.isAfter(end) || finished.isAfter(SelectionService.now())) continue;
+            calculateEventScoresAndAdd(event, boardId, credits, categoryMap);
         }
     }
 
-    private void calculateEventScoresAndAdd(Event event, Long boardId, Map<Long, RatingComposition> ratings, Map<Long, ContestCategory> categoryMap) {
+    private void calculateEventScoresAndAdd(Event event, Long boardId, List<Credit> credits, Map<Long, ContestCategory> categoryMap) {
         ContestCategory category = categoryMap.get(event.getCategoryId());
-        if (category == null || MemberAwardRatingService.isTraining(category.getName())
-                || MemberAwardRatingService.isTraining(event.getName())) return;
+        if (category == null || MemberAwardRatingService.excluded(category.getName())
+                || MemberAwardRatingService.excluded(event.getName())) return;
 
         boolean isSchoolLevel = false;
         if (category.getLevel() != null) {
@@ -240,6 +253,7 @@ public class RatingService {
             groupMap.put("Default", participants);
         }
 
+        var creditedMembers = new HashSet<Long>();
         for (List<RankItemVO> groupParticipants : groupMap.values()) {
             groupParticipants.sort((a, b) -> {
                 if ("XCPC".equalsIgnoreCase(type)) {
@@ -284,16 +298,14 @@ public class RatingService {
                     memberIds.addAll(item.getMemberIds() != null ? item.getMemberIds() : Collections.emptyList());
                 }
 
+                if (MemberAwardRatingService.excluded(item.getMedal())) continue;
+                String family=CompetitionPoints.family(null,event.getName());
+                if ("GPLT".equalsIgnoreCase(type)) family=CompetitionPoints.GPLT;
+                if ("LANQIAO".equalsIgnoreCase(type)) family=CompetitionPoints.LANQIAO;
+                var line=new CompetitionPoint(family,event.getName(),
+                        event.getActualEndTime().toLocalDate().toString(),"比赛排名","第 "+currentRank+" 名",score);
                 for (Long uid : memberIds) {
-                    RatingComposition rc = ratings.get(uid);
-                    if (rc != null) {
-                        rc.setRatingContest(rc.getRatingContest() + score);
-                        String family=CompetitionPoints.family(null,event.getName());
-                        if ("GPLT".equalsIgnoreCase(type)) family=CompetitionPoints.GPLT;
-                        if ("LANQIAO".equalsIgnoreCase(type)) family=CompetitionPoints.LANQIAO;
-                        rc.getCompetitionDetails().add(new CompetitionPoint(family,event.getName(),
-                                event.getActualEndTime().toLocalDate().toString(),"比赛排名","第 "+currentRank+" 名",score));
-                    }
+                    if (uid!=null && creditedMembers.add(uid)) credits.add(new Credit(uid,event.getActualEndTime(),line,true));
                 }
             }
         }
@@ -307,41 +319,31 @@ public class RatingService {
                                                  List<CertificateLevel> certificateLevels,
                                                  Map<Long, CertificateType> certTypeMap,
                                                  Map<Long, CertificateIssue> issueMap) {
-        calculateCertificateScoreInTerm(termId,ratings,grantsByTerm,verifiesByTerm,levelScoreMap,levelMap,certificateLevels,certTypeMap,issueMap,new HashSet<>());
+        var credits=new ArrayList<Credit>();
+        calculateCertificateScoreInTerm(termId,credits,grantsByTerm,verifiesByTerm,levelScoreMap,levelMap,certificateLevels,certTypeMap,issueMap,new MemberAwardRatingService.CreditedAwards());
+        credits.forEach(credit -> credit.apply(ratings));
     }
 
-    private void calculateCertificateScoreInTerm(Long termId,Map<Long,RatingComposition> ratings,
+    private void calculateCertificateScoreInTerm(Long termId,List<Credit> credits,
             Map<Long,List<CertificateGrant>> grantsByTerm,Map<Long,List<CertificateVerify>> verifiesByTerm,
             Map<Long,Integer> levelScoreMap,Map<Long,CertificateLevel> levelMap,List<CertificateLevel> certificateLevels,
-            Map<Long,CertificateType> certTypeMap,Map<Long,CertificateIssue> issueMap,Set<String> credited) {
+            Map<Long,CertificateType> certTypeMap,Map<Long,CertificateIssue> issueMap,MemberAwardRatingService.CreditedAwards credited) {
 
         List<CertificateGrant> grants = grantsByTerm.getOrDefault(termId, Collections.emptyList());
         for (CertificateGrant grant : grants) {
             CertificateType type = certTypeMap.get(grant.getCertificateTypeId());
             if (type!=null && MemberAwardRatingService.excluded(type.getTypeName())) continue;
-            if (type!=null && type.getTime()!=null && type.getTime().isAfter(LocalDate.now())) continue;
-            if (type != null && !Boolean.FALSE.equals(type.getRatingEnabled())) {
-                // For official grants, the user might be registered or unregistered (stored in userAccount)
-                // But RatingService only calculates for registered users in 'ratings' map.
-                // So we only care if grant.getUserId() is present and exists in ratings map.
-                
-                if (grant.getUserId() != null) {
-                    RatingComposition rc = ratings.get(grant.getUserId());
-                    if (rc != null) {
-                        CertificateIssue issue = grant.getIssueId() == null ? null : issueMap.get(grant.getIssueId());
-                        int points=resolveOfficialCertificateScore(type, issue, levelScoreMap, levelMap, certificateLevels);
-                        CertificateLevel level=resolveOfficialCertificateLevel(type,issue,levelMap,certificateLevels);
-                        String key=level==null?null:MemberAwardRatingService.key(grant.getUserId(),type.getTypeName(),type.getTime(),level.getLevelType(),level.getRankType());
-                        if (points<=0) continue;
-                        String awardName=issue==null?null:issue.getAwardName();
-                        String medal=awardName!=null && com.cwnupaa.backend.utils.BestiRecordPolicy.XCPC_AWARD_GRADES.containsKey(awardName)
-                                ? awardName : null;
-                        var detail=certificatePoints(type.getTypeName(),type.getTime(),level,
-                                gpltDivision(type.getTypeName(),type.getIsTeam()),awardName,medal,points);
-                        if (detail.points()>0 && (key==null || credited.add(key))) creditAward(rc,detail);
-                    }
-                }
-            }
+            if (type==null || Boolean.FALSE.equals(type.getRatingEnabled()) || grant.getUserId()==null) continue;
+            if (type.getTime()!=null && type.getTime().isAfter(BestiRecordPolicy.today())) continue;
+            CertificateIssue issue = grant.getIssueId()==null ? null : issueMap.get(grant.getIssueId());
+            if (issue!=null && ("revoked".equals(issue.getStatus()) || MemberAwardRatingService.excluded(issue.getAwardName()))) continue;
+            CertificateLevel level=resolveOfficialCertificateLevel(type,issue,levelMap,certificateLevels);
+            int points=level==null?levelScoreMap.getOrDefault(type.getTypeId(),0):Objects.requireNonNullElse(level.getBaseRating(),0);
+            if (points<=0) continue;
+            String awardName=issue==null?null:issue.getAwardName();
+            String medal=awardName!=null && BestiRecordPolicy.XCPC_AWARD_GRADES.containsKey(awardName) ? awardName : null;
+            addCertificate(credits,credited,grant.getUserId(),type.getTypeName(),type.getTime(),grant.getCreateTime(),
+                    level,type.getIsTeam(),awardName,medal,points);
         }
 
         List<CertificateVerify> verifies = verifiesByTerm.getOrDefault(termId, Collections.emptyList());
@@ -359,8 +361,9 @@ public class RatingService {
         for (CertificateVerify verify : verifies) {
             if (MemberAwardRatingService.excluded(verify.getEventName())
                     || MemberAwardRatingService.excluded(verify.getSubProjectName())) continue;
-            if (verify.getTime()!=null && verify.getTime().isAfter(LocalDate.now())) continue;
+            if (verify.getTime()!=null && verify.getTime().isAfter(BestiRecordPolicy.today())) continue;
             int score = levelScoreMap.getOrDefault(verify.getLevelId(), 0);
+            if (score<=0) continue;
             Set<Long> scoredUserIds = new HashSet<>();
             // The applicant is tied to the original authenticated submission, independent of team snapshots.
             if (certificateIdentityService.verifiedUser(verify.getUserId()) != null) scoredUserIds.add(verify.getUserId());
@@ -370,31 +373,27 @@ public class RatingService {
                 if (certificateIdentityService.ownsMember(owner, member)) scoredUserIds.add(member.getUserId());
             }
             for (Long userId : scoredUserIds) {
-                RatingComposition composition = ratings.get(userId);
-                CertificateLevel level=levelMap.get(verify.getLevelId());
-                String key=level==null?null:MemberAwardRatingService.key(userId,verify.getEventName(),verify.getTime(),level.getLevelType(),level.getRankType());
-                if (composition==null || score<=0) continue;
-                var detail=certificatePoints(verify.getEventName(),verify.getTime(),level,
-                        gpltDivision(verify.getEventName(),verify.getIsTeam()),verify.getSubProjectName(),null,score);
-                if (detail.points()>0 && (key==null || credited.add(key))) creditAward(composition,detail);
+                addCertificate(credits,credited,userId,verify.getEventName(),verify.getTime(),verify.getCreateTime(),
+                        levelMap.get(verify.getLevelId()),verify.getIsTeam(),verify.getSubProjectName(),null,score);
             }
+        }
+    }
+
+    private static void addCertificate(List<Credit> credits,MemberAwardRatingService.CreditedAwards credited,long userId,String title,LocalDate date,
+            LocalDateTime created,CertificateLevel level,Integer team,String project,String medal,int base) {
+        String division=gpltDivision(title,team);
+        var detail=certificatePoints(title,date,level,division,project,medal,base);
+        if (detail.points()<=0) return;
+        String key=level==null?null:MemberAwardRatingService.key(userId,title,date,level.getLevelType(),
+                medal!=null && CompetitionPoints.XCPC.equals(detail.family())?medal:level.getRankType(),division,project);
+        if (credited.add(key)) {
+            credits.add(new Credit(userId,date==null?created:date.atStartOfDay(),detail,false));
         }
     }
 
     private static String gpltDivision(String title, Integer team) {
         if (team==null || !CompetitionPoints.GPLT.equals(CompetitionPoints.family(null,title))) return null;
         return team==0?"个人奖":"团体奖";
-    }
-
-    private int resolveOfficialCertificateScore(CertificateType type,
-                                                CertificateIssue issue,
-                                                Map<Long, Integer> levelScoreMap,
-                                                Map<Long, CertificateLevel> levelMap,
-                                                List<CertificateLevel> certificateLevels) {
-        if (issue != null && ("revoked".equals(issue.getStatus())
-                || MemberAwardRatingService.excluded(issue.getAwardName()))) return 0;
-        CertificateLevel level=resolveOfficialCertificateLevel(type,issue,levelMap,certificateLevels);
-        return level==null?levelScoreMap.getOrDefault(type.getTypeId(),0):level.getBaseRating()==null?0:level.getBaseRating();
     }
 
     private CertificateLevel resolveOfficialCertificateLevel(CertificateType type,CertificateIssue issue,
@@ -449,29 +448,29 @@ public class RatingService {
                 .collect(Collectors.toMap(RatingTermRecord::getUserId, Function.identity()));
 
         for (RatingComposition rc : ratings.values()) {
-            int total = rc.getRatingContest() + rc.getRatingCertificate() + rc.getRatingPractice();
-
             RatingTermRecord record = existingMap.get(rc.getUserId());
-
-            if (record == null) {
+            boolean insert=record==null;
+            if (insert) {
                 record = new RatingTermRecord();
                 record.setTermId(termId);
                 record.setUserId(rc.getUserId());
-                record.setRatingContest(rc.getRatingContest());
-                record.setRatingCertificate(rc.getRatingCertificate());
-                record.setRatingPractice(rc.getRatingPractice());
-                record.setRatingAll(total);
-                record.setCompetitionDetails(rc.getCompetitionDetails());
-                ratingTermRecordMapper.insert(record);
-            } else {
-                record.setRatingContest(rc.getRatingContest());
-                record.setRatingCertificate(rc.getRatingCertificate());
-                record.setRatingPractice(rc.getRatingPractice());
-                record.setRatingAll(total);
-                record.setCompetitionDetails(rc.getCompetitionDetails());
-                ratingTermRecordMapper.updateById(record);
-            }
+            } else if (unchanged(rc,record.getRatingAll(),record.getRatingContest(),record.getRatingCertificate(),
+                    record.getRatingPractice(),record.getCompetitionDetails())) continue;
+            record.setRatingContest(rc.getRatingContest());
+            record.setRatingCertificate(rc.getRatingCertificate());
+            record.setRatingPractice(rc.getRatingPractice());
+            record.setRatingAll(rc.getRatingAll());
+            record.setCompetitionDetails(rc.getCompetitionDetails());
+            if (insert) ratingTermRecordMapper.insert(record);
+            else ratingTermRecordMapper.updateById(record);
         }
+    }
+
+    private static boolean unchanged(RatingComposition rc,Integer total,Integer contest,Integer awards,
+                                     Integer practice,List<CompetitionPoint> details) {
+        return Objects.equals(rc.getRatingAll(),total) && Objects.equals(rc.getRatingContest(),contest)
+                && Objects.equals(rc.getRatingCertificate(),awards) && Objects.equals(rc.getRatingPractice(),practice)
+                && Objects.equals(rc.getCompetitionDetails(),details);
     }
 
     private void saveComposition(Map<Long, RatingComposition> ratings) {
@@ -480,18 +479,12 @@ public class RatingService {
                 .collect(Collectors.toMap(RatingComposition::getUserId, Function.identity()));
 
         for (RatingComposition rc : ratings.values()) {
-            rc.setRatingAll(rc.getRatingContest() + rc.getRatingCertificate() + rc.getRatingPractice());
-
             RatingComposition exist = existMap.get(rc.getUserId());
-            if (exist != null) {
-                exist.setRatingContest(rc.getRatingContest());
-                exist.setRatingCertificate(rc.getRatingCertificate());
-                exist.setRatingPractice(rc.getRatingPractice());
-                exist.setRatingAll(rc.getRatingAll());
-                exist.setCompetitionDetails(rc.getCompetitionDetails());
-                ratingCompositionMapper.updateById(exist);
-            } else {
+            if (exist == null) {
                 ratingCompositionMapper.insert(rc);
+            } else if (!unchanged(rc,exist.getRatingAll(),exist.getRatingContest(),exist.getRatingCertificate(),
+                    exist.getRatingPractice(),exist.getCompetitionDetails())) {
+                ratingCompositionMapper.updateById(rc);
             }
         }
     }
@@ -505,7 +498,7 @@ public class RatingService {
 
     @Transactional(rollbackFor = Exception.class)
     public void snapshotMonthly() {
-        LocalDate now = LocalDate.now();
+        LocalDate now = BestiRecordPolicy.today();
         List<RatingComposition> all = ratingCompositionMapper.selectList(null);
         for (RatingComposition rc : all) {
             RatingMonthLog log = new RatingMonthLog();
@@ -527,7 +520,8 @@ public class RatingService {
         Map<Long, Users> userMap = userMapper.selectList(null).stream().collect(Collectors.toMap(Users::getUserId, u -> u));
 
         if (termId == null) {
-            List<RatingComposition> currentRatings = ratingCompositionMapper.selectList(new QueryWrapper<RatingComposition>().orderByDesc("rating_all"));
+            List<RatingComposition> currentRatings = ratingCompositionMapper.selectList(new QueryWrapper<RatingComposition>()
+                    .orderByDesc("rating_all").orderByAsc("user_id"));
             int rank = 1;
             for (RatingComposition rc : currentRatings) {
                 Users user = userMap.get(rc.getUserId());
@@ -536,7 +530,8 @@ public class RatingService {
                 }
             }
         } else {
-            List<RatingTermRecord> historyRatings = ratingTermRecordMapper.selectList(new QueryWrapper<RatingTermRecord>().eq("term_id", termId).orderByDesc("rating_all"));
+            List<RatingTermRecord> historyRatings = ratingTermRecordMapper.selectList(new QueryWrapper<RatingTermRecord>()
+                    .eq("term_id", termId).orderByDesc("rating_all").orderByAsc("user_id"));
             int rank = 1;
             for (RatingTermRecord rr : historyRatings) {
                 Users user = userMap.get(rr.getUserId());

@@ -80,8 +80,8 @@ class TeamPlannerControllerTests {
                 CASE WHEN user_id=1 THEN '校队队长' ELSE '队员' END AS position, '' AS term, user_id AS sort_order,
                 DATE '2020-01-01' AS start_date, DATE '2099-12-31' AS end_date FROM users WHERE user_id<5;
                 CREATE TABLE event(event_id bigint PRIMARY KEY,name text,type text,signup_mode text,is_team smallint,
-                  status smallint,event_start timestamp,signup_end timestamp);
-                INSERT INTO event VALUES (3,'2027 牛客寒假算法基础集训营','NOWCODER','squad',0,1,'2027-01-27','2027-01-04');
+                  status smallint,event_start timestamp,signup_end timestamp,signup_start timestamp,max_signup integer);
+                INSERT INTO event VALUES (3,'2027 牛客寒假算法基础集训营','NOWCODER','squad',0,1,'2027-01-27','2027-01-04','2026-12-20',50);
                 CREATE TABLE signup_personal(event_id bigint,user_id bigint,status text,contest_account text);
                 INSERT INTO signup_personal VALUES (3,2,'approved','12345'),(3,3,'pending','23456');
                 """);
@@ -110,6 +110,10 @@ class TeamPlannerControllerTests {
             assertTrue(((List<?>)current.get("events")).isEmpty());
             assertEquals(2,((List<?>)next.get("signups")).size());
             assertEquals(1,((List<?>)next.get("events")).size());
+            var registration=(Map<?,?>)((List<?>)next.get("events")).getFirst();
+            assertEquals("2026-12-20 00:00:00",registration.get("signup_start"));
+            assertEquals("2027-01-04 00:00:00",registration.get("signup_end"));
+            assertEquals(50,registration.get("max_signup"));
             var history=(List<?>)((Map<?,?>)current.get("schedule")).get("roster");
             assertEquals(true,((Map<?,?>)history.getFirst()).get("mine"));
             assertTrue(((List<?>)((Map<?,?>)next.get("schedule")).get("roster")).isEmpty());

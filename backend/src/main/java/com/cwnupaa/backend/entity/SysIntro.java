@@ -11,6 +11,13 @@ public class SysIntro {
     private String category;
     private String content;
 
+    @TableField(exist = false)
+    private String revision;
+
+    public String getRevision() { return revision; }
+
+    public void setRevision(String revision) { this.revision = revision; }
+
     @TableField(fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updateTime;
 

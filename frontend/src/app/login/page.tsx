@@ -10,6 +10,7 @@ import SiteHeader from '../components/SiteHeader';
 import { TeamLogo } from '../components/TeamBrand';
 import SliderCaptcha from '../components/SliderCaptcha';
 import { persistAuth } from '@/utils/auth';
+import { loginDestination } from '@/lib/loginDestination';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -98,7 +99,7 @@ const LoginPage = () => {
       if (res.data.code === 200) {
         persistAuth(res.data.data);
         message.success('登录成功');
-        router.push(res.data.data?.accountStatus === 'pending_activation' ? '/activation' : '/');
+        router.replace(res.data.data?.accountStatus === 'pending_activation' ? '/activation' : loginDestination(window.location.search));
       } else {
         message.error(res.data.msg || '登录失败');
       }

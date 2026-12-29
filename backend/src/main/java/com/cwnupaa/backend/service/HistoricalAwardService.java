@@ -77,7 +77,8 @@ public class HistoricalAwardService {
         var source=one("SELECT content FROM sys_intro WHERE category='honors'"+(lock?" FOR UPDATE":""));
         if(source==null) throw fail(HttpStatus.CONFLICT,"历史战绩尚未导入");
         List<Map<String,Object>> rows;
-        try { rows=json.readValue(str(source.get("content")),new TypeReference<>(){}); }
+        String content=str(source.get("content"));
+        try { rows=json.readValue(content.isBlank()?"[]":content,new TypeReference<>(){}); }
         catch(Exception e) { throw fail(HttpStatus.CONFLICT,"历史战绩格式异常，请先修复荣誉墙档案"); }
         var result=new LinkedHashMap<String,Honor>();
         for(var raw:rows) {
@@ -97,7 +98,7 @@ public class HistoricalAwardService {
         if(value==null) throw fail(HttpStatus.NOT_FOUND,"战绩不存在或不在 ICPC、CCPC 历史档案内");
         return value;
     }
-    private static final String IDENTITY_SQL="SELECT u.user_id,u.real_name,u.number_id,v.university_name FROM users u JOIN major m ON m.major_id=u.major_id JOIN school s ON s.school_id=m.school_id JOIN university v ON v.university_id=s.university_id WHERE u.account_status='normal' ";
+    static final String IDENTITY_SQL="SELECT u.user_id,u.real_name,u.number_id,v.university_name FROM users u JOIN major m ON m.major_id=u.major_id JOIN school s ON s.school_id=m.school_id JOIN university v ON v.university_id=s.university_id WHERE u.account_status='normal' ";
     private Identity identity(long userId) {
         var row=one(IDENTITY_SQL+"AND u.user_id=?",userId);
         if(row==null || str(row.get("real_name")).isBlank() || str(row.get("number_id")).isBlank())
@@ -136,7 +137,12 @@ public class HistoricalAwardService {
     }
 
     public Map<String,Object> list(UserProfileVO actor,String keyword,String uid,boolean mine) {
-        var current=manager(actor)?new Identity(actor.getUserId(),SCHOOL,"",str(actor.getRealName())):identity(actor.getUserId());
+        Identity current;
+        try { current=identity(actor.getUserId()); }
+        catch (ResponseStatusException e) {
+            if (!manager(actor) || e.getStatusCode()!=HttpStatus.FORBIDDEN) throw e;
+            current=new Identity(actor.getUserId(),SCHOOL,"",str(actor.getRealName()));
+        }
         var links=new HashMap<String,Map<String,Object>>();
         for(var l:db.queryForList("SELECT * FROM besti_honor_link")) links.put(l.get("honor_uid")+":"+l.get("member_index"),l);
         var claims=new HashMap<Long,Map<String,Object>>();
@@ -154,13 +160,14 @@ public class HistoricalAwardService {
                 var slot=new LinkedHashMap<String,Object>();slot.put("index",index);slot.put("memberName",h.member(index));
                 slot.put("status",l==null?"unassigned":l.get("status"));slot.put("own",own);
                 slot.put("claimId",c==null?null:c.get("id"));slot.put("claimStatus",c==null?null:c.get("status"));slot.put("claimVersion",c==null?null:c.get("version"));
-                slot.put("canClaim",available(l) && (h.member(index).isBlank() || h.member(index).equals(current.name)) && (c==null || Set.of("rejected","withdrawn").contains(str(c.get("status")))));
+                slot.put("canClaim",!current.number.isBlank() && available(l) && (h.member(index).isBlank() || h.member(index).equals(current.name)) && (c==null || Set.of("rejected","withdrawn").contains(str(c.get("status")))));
                 slots.add(slot);
             }
             if(mine && !relevant) continue;
             var item=summary(h);item.put("slots",slots);items.add(item);
         }
-        return Map.of("items",items,"total",items.size(),"realName",current.name,"school",current.school,"manager",manager(actor));
+        return Map.of("items",items,"total",items.size(),"realName",current.name,"school",current.school,
+                "manager",manager(actor),"canImport",!"school_admin".equals(actor.getRole()) && SecurityUtils.hasPermission(actor,"manage_sys"));
     }
 
     @Transactional
@@ -334,6 +341,26 @@ public class HistoricalAwardService {
         return Map.of("matched",matched,"waiting",waiting,"ambiguous",ambiguous);
     }
 
+    /** Only new teams and the owners revalidated by the caller inside this transaction. */
+    void linkImported(UserProfileVO actor, Map<String,List<ResultImportPlan.Owner>> teams, long batchId) {
+        requireManager(actor);
+        var all=catalog(true);
+        for(var team:teams.entrySet()) {
+            var h=honor(all,team.getKey());
+            var owners=new HashMap<Integer,ResultImportPlan.Account>();
+            for (var member:team.getValue()) owners.put(member.slot(),member.account());
+            for (int slot=1;slot<=h.members.size();slot++) {
+                if (link(h,slot,false)!=null) throw fail(HttpStatus.CONFLICT,"当前队伍已有归属，请重新读取");
+                var owner=owners.get(slot);
+                if(owner!=null) ensureUnique(h.uid,slot,SCHOOL,owner.number());
+                assign(h,slot,SCHOOL,owner==null?"":owner.number(),h.member(slot),
+                        owner==null?null:owner.id(),actor.getUserId(),"roster_import");
+            }
+            db.update("UPDATE besti_member_record SET import_batch_id=? WHERE history_link_id IN " +
+                    "(SELECT id FROM besti_honor_link WHERE honor_uid=?)",batchId,h.uid);
+        }
+    }
+
     /** Called after identity verification; a numbered roster entry always requires that exact number. */
     @Transactional
     public void linkVerifiedUser(long userId) {
@@ -384,6 +411,22 @@ public class HistoricalAwardService {
 
     /** Do not expose a linked record after its owner's verified identity has changed. */
     public static String visibleRecordSql(String alias) {
-        return "("+alias+".history_link_id IS NULL OR EXISTS (SELECT 1 FROM besti_honor_link hl JOIN users hu ON hu.user_id=hl.user_id JOIN major hm ON hm.major_id=hu.major_id JOIN school hs ON hs.school_id=hm.school_id JOIN university hv ON hv.university_id=hs.university_id WHERE hl.id="+alias+".history_link_id AND hl.user_id="+alias+".user_id AND hl.status='linked' AND hu.account_status='normal' AND hu.real_name=hl.real_name AND hu.number_id=hl.student_number AND hv.university_name=hl.school_name))";
+        return """
+                ((r.history_link_id IS NULL AND (r.import_batch_id IS NULL OR EXISTS (
+                    SELECT 1 FROM besti_result_identity ri JOIN users iu ON iu.user_id=ri.user_id
+                    JOIN major im ON im.major_id=iu.major_id JOIN school isc ON isc.school_id=im.school_id
+                    JOIN university iv ON iv.university_id=isc.university_id
+                    WHERE ri.batch_id=r.import_batch_id AND ri.user_id=r.user_id AND iu.account_status='normal'
+                      AND TRIM(iu.real_name)=ri.real_name AND TRIM(iu.number_id)=ri.student_number
+                      AND iv.university_name='北京电子科技学院'
+                ))) OR EXISTS (
+                    SELECT 1 FROM besti_honor_link hl JOIN users hu ON hu.user_id=hl.user_id
+                    JOIN major hm ON hm.major_id=hu.major_id JOIN school hs ON hs.school_id=hm.school_id
+                    JOIN university hv ON hv.university_id=hs.university_id
+                    WHERE hl.id=r.history_link_id AND hl.user_id=r.user_id AND hl.status='linked'
+                      AND hu.account_status='normal' AND hu.real_name=hl.real_name AND hu.number_id=hl.student_number
+                      AND hv.university_name=hl.school_name
+                ))
+                """.replace("r.",alias+".");
     }
 }

@@ -123,20 +123,20 @@ public class EventController {
         }
         vo.setSignupCount(EventRosterService.isRoster(e) ? eventRoster.count(e.getEventId()) : count);
 
-        // 计算业务状态
-        LocalDateTime now = LocalDateTime.now();
-        if (EventRosterService.isRoster(e)) {
-            vo.setState(now.isBefore(e.getEventStart()) ? "waiting" : now.isBefore(e.getEventEnd()) ? "ongoing" : "ended");
+        // The contest phase and the optional signup deadline are independent.
+        LocalDateTime now = EventSignupPolicy.now();
+        if (!now.isBefore(e.getEventEnd())) {
+            vo.setState("ended");
+        } else if (!now.isBefore(e.getEventStart())) {
+            vo.setState("ongoing");
+        } else if (EventRosterService.isRoster(e)) {
+            vo.setState("waiting");
         } else if (now.isBefore(e.getSignupStart())) {
             vo.setState("pending"); // 报名未开始
         } else if (e.getSignupEnd() == null || now.isBefore(e.getSignupEnd())) {
             vo.setState("registering"); // 报名进行中
-        } else if (now.isBefore(e.getEventStart())) {
-            vo.setState("waiting"); // 等待开赛
-        } else if (now.isBefore(e.getEventEnd())) {
-            vo.setState("ongoing"); // 正在比赛中
         } else {
-            vo.setState("ended"); // 比赛已结束
+            vo.setState("waiting");
         }
 
         List<FileRelation> relations = fileRelationMapper.selectList(new QueryWrapper<FileRelation>().eq("biz_type", "event").eq("business_id", e.getEventId()));
@@ -315,7 +315,7 @@ public class EventController {
 
             if ("star".equals(typeCode)) {
                 vo.setTeamTypeDisplay("打星队伍");
-            } else if (GPLT_TYPES.contains(typeCode)) {
+            } else if (GPLT_TYPES.contains(typeCode) || LANQIAO_TYPES.contains(typeCode)) {
                 vo.setTeamTypeDisplay(typeCode);
             } else if ("girl".equals(typeCode) || isGirls) {
                 vo.setTeamTypeDisplay("女生队伍");
@@ -361,97 +361,102 @@ public class EventController {
         return Result.success(vo);
     }
 
-    private String squadSignupError(Event event, Long userId, Map<String, Object> params, LocalDateTime now) {
-        if (!EventSignupPolicy.isSquad(event)) return null;
-        if (!Integer.valueOf(1).equals(event.getStatus()) || !Integer.valueOf(0).equals(event.getIsTeam()))
-            return "当前赛事未开放校队报名";
-        if (!membership.isCurrentMember(userId)) return EventSignupPolicy.SQUAD_ONLY;
-        if (now.isBefore(event.getSignupStart())) return "报名未开始";
-        if (event.getSignupEnd() != null && !now.isBefore(event.getSignupEnd())) return "报名已截止";
+    private record SignupCandidate(Team team, List<Users> members, String type, int ranking, String advisor) {}
+
+    // The preview has no reservation. Rebuild the same snapshot under the event lock when submitting.
+    private Result<SignupCandidate> prepareSignup(Event event, Long userId, Map<String, Object> params, LocalDateTime now) {
+        if (event == null) return Result.error("赛事不存在");
+        if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
+        boolean squad = EventSignupPolicy.isSquad(event);
+        if (!Integer.valueOf(1).equals(event.getStatus()) || (squad && !Integer.valueOf(0).equals(event.getIsTeam())))
+            return Result.error(403, "当前赛事未开放报名");
+        if (squad && !membership.isCurrentMember(userId)) return Result.error(403, EventSignupPolicy.SQUAD_ONLY);
+        if (now.isBefore(event.getSignupStart())) return Result.error("报名未开始");
+        if (event.getSignupEnd() != null && !now.isBefore(event.getSignupEnd())) return Result.error("报名已截止");
         if (EventSignupPolicy.isNowcoder(event)) {
             String uid = Objects.toString(params.get("nowcoderUid"), "").strip();
-            if (uid.isEmpty()) return "请填写参赛牛客 UID";
-            if (!uid.matches("[1-9][0-9]{0,19}")) return "牛客 UID 应填写个人主页中的数字";
+            if (uid.isEmpty()) return Result.error(403, "请填写参赛牛客 UID");
+            if (!uid.matches("[1-9][0-9]{0,17}")) return Result.error(403, "请填写牛客个人主页中的 1 至 18 位数字 UID");
+            if (signupPolicy.nowcoderUidTaken(event.getEventId(), userId, uid))
+                return Result.error("该牛客 UID 已用于本场报名，请核对本人 UID 或联系校队负责人");
         }
-        return null;
+
+        Users user = userMapper.selectById(userId);
+        if (user == null) return Result.error("用户不存在");
+        if (!"normal".equals(user.getAccountStatus())) return Result.error("账号状态异常，无法报名");
+        if (!squad && user.getIdPhotoFileId() == null) return Result.error("请先在个人信息页面上传证件照后再报名");
+
+        boolean teamEvent = event.getIsTeam() == 1;
+        if (event.getMaxSignup() != null) {
+            long approved = teamEvent ? signupTeamMapper.countApproved(event.getEventId()) : signupPersonalMapper.countApproved(event.getEventId());
+            if (approved >= event.getMaxSignup()) return Result.error(teamEvent ? "队伍名额已满" : "名额已满");
+        }
+        if (squad) return Result.success(new SignupCandidate(null, List.of(user), "official", 1, null));
+
+        Team team = null;
+        List<Users> participants = List.of(user);
+        if (teamEvent) {
+            Long teamId = signupIdParam(params.get("teamId"));
+            if (teamId == null) return Result.error("请选择参赛队伍");
+            team = teamMapper.selectById(teamId);
+            if (team == null) return Result.error("队伍不存在");
+            if (!userId.equals(team.getLeaderId())) return Result.error("仅队长可报名");
+            if (!StringUtils.hasText(normalizeTeamName(team.getTeamName()))) return Result.error("队伍名称不能为空");
+
+            List<TeamMember> members = teamMemberMapper.selectList(new QueryWrapper<TeamMember>().eq("team_id", teamId).eq("status", "1"));
+            List<Long> ids = collectTeamMemberIds(team, members);
+            if (ids.size() < event.getMinMember() || ids.size() > event.getMaxMember()) {
+                return Result.error("队伍人数不符合要求 (" + event.getMinMember() + "-" + event.getMaxMember() + "人)，当前" + ids.size() + "人");
+            }
+            participants = loadUsersByIdsInOrder(ids);
+            if (participants.size() != ids.size() || participants.stream().anyMatch(u -> !"normal".equals(u.getAccountStatus())))
+                return Result.error("队伍中有成员账号异常，请核对队伍成员");
+            Result<String> photoError = validateMembersIdPhoto(participants);
+            if (photoError != null) return Result.error(photoError.getMsg());
+            String conflict = signupPolicy.memberConflict(event.getEventId(), ids, null, null);
+            if (conflict != null) return Result.error(conflict);
+        }
+
+        String input = Objects.toString(params.get("teamType"), Objects.toString(params.get("type"), null));
+        String type;
+        try {
+            type = resolveSignupType(event, input, participants);
+        } catch (IllegalArgumentException ex) {
+            return Result.error(ex.getMessage());
+        }
+        String ranking = Objects.toString(params.get("isRanking"), "1");
+        if (!"0".equals(ranking) && !"1".equals(ranking)) return Result.error("请选择是否参与排名");
+        int isRanking = Integer.parseInt(ranking);
+        return Result.success(new SignupCandidate(team, participants, type, isRanking, AdvisorNames.normalize(params.get("advisor"))));
+    }
+
+    private Long signupIdParam(Object raw) {
+        try {
+            return Long.valueOf(Objects.toString(raw, ""));
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     @PostMapping("/signup-preview")
     public Result<MySignupInfoVO> signupPreview(@RequestBody Map<String, Object> params, HttpServletRequest request) {
-        Long eventId = Long.valueOf(params.get("eventId").toString());
         Long userId = SecurityUtils.currentUserId(request);
         if (userId == null) return Result.error("未登录或会话已失效");
-        Long teamId = params.get("teamId") != null ? Long.valueOf(params.get("teamId").toString()) : null;
-        Integer isRanking = params.get("isRanking") != null ? Integer.valueOf(params.get("isRanking").toString()) : 1;
-        String advisor = AdvisorNames.normalize(params.get("advisor"));
-        String inputType = null;
-        if (params.get("teamType") != null) inputType = params.get("teamType").toString();
-        else if (params.get("type") != null) inputType = params.get("type").toString();
-
+        Long eventId = signupIdParam(params.get("eventId"));
+        if (eventId == null) return Result.error("请选择赛事");
         Event event = eventMapper.selectById(eventId);
-        if (event == null) return Result.error("赛事不存在");
-        if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
-        String blocked = squadSignupError(event, userId, params, LocalDateTime.now());
-        if (blocked != null) return Result.error(403, blocked);
-        if (EventSignupPolicy.isSquad(event)) {
-            inputType = "official";
-            isRanking = 1;
-            advisor = null;
-        }
-
+        var prepared = prepareSignup(event, userId, params, EventSignupPolicy.now());
+        if (prepared.getCode() != 200) return Result.error(prepared.getCode(), prepared.getMsg());
+        SignupCandidate candidate = prepared.getData();
+        boolean team = candidate.team() != null;
         MySignupInfoVO vo = new MySignupInfoVO();
-        vo.setIsRanking(isRanking);
-        vo.setAdvisor(advisor);
-        
-        String finalType = inputType;
-        if (event.getIsTeam() == 0) {
-            vo.setSignupType("personal");
-            if (StringUtils.hasText(inputType)) vo.setTeamTypeDisplay(inputType);
-            
-            Users u = userMapper.selectById(userId);
-            if (u != null) {
-                MySignupInfoVO.SimpleMemberInfo sm = toSimpleMemberInfo(u, false);
-                vo.setMembers(Collections.singletonList(sm));
-            }
-        } else {
-            vo.setSignupType("team");
-            if ("GPLT".equalsIgnoreCase(event.getType())) {
-                vo.setTeamTypeDisplay(inputType);
-            } else {
-                if ("girl".equals(inputType)) {
-                    vo.setTeamTypeDisplay("女生队伍");
-                } else {
-                    vo.setTeamTypeDisplay(isRanking == 1 ? "正式队伍" : "打星队伍");
-                }
-            }
-            
-            if (teamId == null) return Result.error("未选择队伍");
-            Team team = teamMapper.selectById(teamId);
-            if (team == null) return Result.error("队伍不存在");
-            if (!team.getLeaderId().equals(userId)) return Result.error("仅队长可报名");
-            vo.setTeamName(team.getTeamName());
-
-            List<TeamMember> members = teamMemberMapper.selectList(new QueryWrapper<TeamMember>().eq("team_id", teamId).eq("status", "1"));
-            Set<Long> memberIds = new HashSet<>();
-            memberIds.add(team.getLeaderId());
-            for (TeamMember tm : members) memberIds.add(tm.getMemberId());
-
-            if (!memberIds.isEmpty()) {
-                List<Users> users = userMapper.selectBatchIds(memberIds);
-                Result<String> idPhotoCheck = validateMembersIdPhoto(users);
-                if (idPhotoCheck != null) return Result.error(idPhotoCheck.getMsg());
-                List<MySignupInfoVO.SimpleMemberInfo> simpleMembers = new ArrayList<>();
-                for (Users u : users) {
-                    simpleMembers.add(toSimpleMemberInfo(u, u.getUserId().equals(team.getLeaderId())));
-                }
-                simpleMembers.sort((a, b) -> {
-                    if (a.isCaptain()) return -1;
-                    if (b.isCaptain()) return 1;
-                    return 0;
-                });
-                vo.setMembers(simpleMembers);
-            }
-        }
+        vo.setIsRanking(candidate.ranking());
+        vo.setAdvisor(candidate.advisor());
+        vo.setSignupType(team ? "team" : "personal");
+        vo.setTeamTypeDisplay(team ? formatTeamType(candidate.type()) : candidate.type());
+        if (team) vo.setTeamName(normalizeTeamName(candidate.team().getTeamName()));
+        vo.setMembers(candidate.members().stream()
+                .map(u -> toSimpleMemberInfo(u, team && userId.equals(u.getUserId()))).toList());
         return Result.success(vo);
     }
 
@@ -468,7 +473,7 @@ public class EventController {
             if (!Boolean.TRUE.equals(event.getAdmissionTicketOpen())) {
                 return ResponseEntity.badRequest().contentType(MediaType.TEXT_PLAIN).body("管理员尚未开放参赛证明下载");
             }
-            if (event.getEventEnd() != null && !LocalDateTime.now().isBefore(event.getEventEnd())) {
+            if (event.getEventEnd() != null && !EventSignupPolicy.now().isBefore(event.getEventEnd())) {
                 return ResponseEntity.badRequest().contentType(MediaType.TEXT_PLAIN).body("比赛已结束，不能下载参赛证明");
             }
 
@@ -544,67 +549,21 @@ public class EventController {
     @SignupWriteGuard
     @Transactional(rollbackFor = Exception.class)
     public Result<String> signup(@RequestBody Map<String, Object> params, HttpServletRequest request) {
-        Long eventId = Long.valueOf(params.get("eventId").toString());
         Long userId = SecurityUtils.currentUserId(request);
         if (userId == null) return Result.error("未登录或会话已失效");
-        Long teamId = params.get("teamId") != null ? Long.valueOf(params.get("teamId").toString()) : null;
-
-        Integer isRanking = params.get("isRanking") != null ? Integer.valueOf(params.get("isRanking").toString()) : 1;
-        String advisor = AdvisorNames.normalize(params.get("advisor"));
-
-        String inputType = null;
-        if (params.get("teamType") != null) inputType = params.get("teamType").toString();
-        else if (params.get("type") != null) inputType = params.get("type").toString();
-
+        Long eventId = signupIdParam(params.get("eventId"));
+        if (eventId == null) return Result.error("请选择赛事");
         Event event = eventMapper.selectForSignupUpdate(eventId);
-        if (event == null) return Result.error("赛事不存在");
-        if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
-
+        LocalDateTime now = EventSignupPolicy.now();
+        var prepared = prepareSignup(event, userId, params, now);
+        if (prepared.getCode() != 200) return Result.error(prepared.getCode(), prepared.getMsg());
+        SignupCandidate candidate = prepared.getData();
         boolean squad = EventSignupPolicy.isSquad(event);
-        LocalDateTime now = LocalDateTime.now();
-        String blocked = squadSignupError(event, userId, params, now);
-        if (blocked != null) return Result.error(403, blocked);
-        String eventType = event.getType();
+        int isRanking = candidate.ranking();
+        String advisor = candidate.advisor();
 
-        Users user = userMapper.selectById(userId);
-        if (user == null) return Result.error("用户不存在");
-        if (!"normal".equals(user.getAccountStatus())) return Result.error("账号状态异常，无法报名");
-        if (!squad && user.getIdPhotoFileId() == null) return Result.error("请先在个人信息页面上传证件照后再报名");
-
-        if (now.isBefore(event.getSignupStart())) return Result.error("报名未开始");
-        if (event.getSignupEnd() != null && !now.isBefore(event.getSignupEnd())) return Result.error("报名已截止");
-
-        if (event.getIsTeam() == 0) {
-            String finalPersonalType = null;
-            if (squad) {
-                finalPersonalType = "official";
-                isRanking = 1;
-                advisor = null;
-            } else if ("LANQIAO".equalsIgnoreCase(eventType)) {
-                if (!StringUtils.hasText(inputType)) return Result.error("报名蓝桥杯赛制必须选择参赛组别");
-                if (!LANQIAO_TYPES.contains(inputType)) return Result.error("无效的组别类型");
-                finalPersonalType = inputType;
-            } else if (!"GPLT".equalsIgnoreCase(eventType)) {
-                // XCPC 个人赛
-                if ("girl".equals(inputType)) {
-                    if (user.getGender() == null || user.getGender() != 2) {
-                        return Result.error("女生队伍要求参赛选手为女性");
-                    }
-                    finalPersonalType = "girl";
-                } else if ("official".equals(inputType)) {
-                    if (user.getGender() != null && user.getGender() == 2) {
-                        finalPersonalType = "girl";
-                    } else {
-                        finalPersonalType = "official";
-                    }
-                } else if ("star".equals(inputType)) {
-                    finalPersonalType = "star";
-                }
-            }
-
-            Long count = signupPersonalMapper.countApproved(eventId);
-            if (event.getMaxSignup() != null && count >= event.getMaxSignup()) return Result.error("名额已满");
-
+        if (candidate.team() == null) {
+            Users user = candidate.members().getFirst();
             if (signupTeamMapper.countActiveByMember(eventId, userId) > 0) {
                 return Result.error("您已随队伍报名此比赛");
             }
@@ -623,7 +582,7 @@ public class EventController {
             if (signup.getSignupTime() == null) signup.setSignupTime(now);
             signup.setIsRanking(isRanking);
             signup.setAdvisor(advisor);
-            if (finalPersonalType != null) signup.setType(finalPersonalType);
+            signup.setType(candidate.type());
             signup.setSignupSource("self");
             signup.setCreatedByUserId(userId);
             if (EventSignupPolicy.isNowcoder(event)) {
@@ -637,59 +596,11 @@ public class EventController {
             signupNotifications.enqueue(eventId, "personal", signup.getSignupId(), targets, event.getName(), null, "pending", null);
 
         } else {
-            String finalTeamType = "official";
-
-            if ("GPLT".equalsIgnoreCase(eventType)) {
-                if (!StringUtils.hasText(inputType)) return Result.error("报名GPLT赛制必须选择参赛组别");
-                if (!GPLT_TYPES.contains(inputType))
-                    return Result.error("无效的组别类型，请选择：星芒初绽、长风破浪、凌霄问鼎");
-                finalTeamType = inputType;
-            } else {
-                if (inputType != null) {
-                    if (!"official".equals(inputType) && !"star".equals(inputType)) {
-                        finalTeamType = "official";
-                    } else {
-                        finalTeamType = inputType;
-                    }
-                }
-            }
-
-            if (teamId == null) return Result.error("必须选择队伍");
-            Team team = teamMapper.selectById(teamId);
-            if (team == null) return Result.error("队伍不存在");
-            if (!team.getLeaderId().equals(userId)) return Result.error("仅队长可报名");
+            Team team = candidate.team();
+            String finalTeamType = candidate.type();
             String snapshotTeamName = normalizeTeamName(team.getTeamName());
-            if (!StringUtils.hasText(snapshotTeamName)) return Result.error("队伍名称不能为空");
-
-            List<TeamMember> members = teamMemberMapper.selectList(new QueryWrapper<TeamMember>().eq("team_id", teamId).eq("status", "1"));
-            List<Long> snapshotMemberIds = collectTeamMemberIds(team, members);
-            List<Users> snapshotMembers = loadUsersByIdsInOrder(snapshotMemberIds);
-            Result<String> idPhotoCheck = validateMembersIdPhoto(snapshotMembers);
-            if (idPhotoCheck != null) return idPhotoCheck;
-
-            long totalCount = snapshotMemberIds.size();
-
-            if (totalCount < event.getMinMember() || totalCount > event.getMaxMember()) {
-                return Result.error("队伍人数不符合要求 (" + event.getMinMember() + "-" + event.getMaxMember() + "人)，当前" + totalCount + "人");
-            }
-
-            if ("official".equals(finalTeamType)) {
-                boolean isAllFemale = isAllGirls(snapshotMembers);
-                if (isAllFemale) finalTeamType = "girl";
-            }
-
-            if ("girl".equals(finalTeamType)) {
-                if (!isAllGirls(snapshotMembers)) {
-                    return Result.error("女生队伍要求所有成员均为女性");
-                }
-            }
-
-            String memberConflict = signupPolicy.memberConflict(eventId, snapshotMemberIds, null, null);
-            if (memberConflict != null) return Result.error(memberConflict);
-
-            Long count = signupTeamMapper.countApproved(eventId);
-            if (event.getMaxSignup() != null && count >= event.getMaxSignup()) return Result.error("队伍名额已满");
-
+            List<Users> snapshotMembers = candidate.members();
+            List<Long> snapshotMemberIds = snapshotMembers.stream().map(Users::getUserId).toList();
             SignupTeam signup;
             try {
                 signup = signupTeamIdentity.findForTeam(eventId, team);
@@ -748,7 +659,7 @@ public class EventController {
         if (event == null) return Result.error("赛事不存在");
         if (EventRosterService.isRoster(event)) return Result.error(403, EventRosterService.LOCKED_MESSAGE);
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = EventSignupPolicy.now();
         if (signupPolicy.isCancellationClosed(event, now)) {
             return Result.error("报名已结束，无法取消报名");
         }
@@ -966,7 +877,7 @@ public class EventController {
         if (event == null) return Result.error("赛事不存在");
         if (EventSignupPolicy.isSquad(event) && ("approved".equals(status) || "pending".equals(status)))
             return Result.error(403, EventSignupPolicy.SQUAD_ONLY);
-        if ("cancelled".equals(status) && signupPolicy.isCancellationClosed(event, LocalDateTime.now()))
+        if ("cancelled".equals(status) && signupPolicy.isCancellationClosed(event, EventSignupPolicy.now()))
             return Result.error("报名已结束，无法取消报名");
 
         Set<Long> uniqueSignupIds = new LinkedHashSet<>(ids);
@@ -1098,7 +1009,7 @@ public class EventController {
                     continue;
                 }
                 try {
-                    type = resolveImportedSignupType(event, type, Collections.singletonList(user));
+                    type = resolveSignupType(event, type, Collections.singletonList(user));
                 } catch (IllegalArgumentException e) {
                     failCount++;
                     failedList.add(Map.of("content", line, "reason", e.getMessage()));
@@ -1184,7 +1095,7 @@ public class EventController {
                 try {
                     List<Users> members = loadUsersByIdsInOrder(memberIds);
                     if (members.size() != memberIds.size()) throw new IllegalArgumentException("队伍成员信息不完整");
-                    type = resolveImportedSignupType(event, type, members);
+                    type = resolveSignupType(event, type, members);
                 } catch (IllegalArgumentException e) {
                     failCount++;
                     failedList.add(Map.of("content", teamName, "reason", e.getMessage()));
@@ -1679,7 +1590,7 @@ public class EventController {
         return targets;
     }
 
-    String resolveImportedSignupType(Event event, String type, List<Users> members) {
+    String resolveSignupType(Event event, String type, List<Users> members) {
         if ("GPLT".equalsIgnoreCase(event.getType()) || "LANQIAO".equalsIgnoreCase(event.getType())) {
             List<String> allowed = "GPLT".equalsIgnoreCase(event.getType()) ? GPLT_TYPES : LANQIAO_TYPES;
             if (!allowed.contains(type)) throw new IllegalArgumentException("参赛组别请填写：" + String.join("、", allowed));

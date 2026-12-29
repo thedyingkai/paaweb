@@ -7,11 +7,17 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 /** Call under the event row lock; pending applications do not reserve approved places. */
 @Service
 public class EventSignupPolicy {
     public static final String SQUAD_ONLY = "仅限任期内的 ACM 校队队长和队员本人报名";
+    private static final ZoneId EVENT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    public static LocalDateTime now() {
+        return LocalDateTime.now(EVENT_ZONE);
+    }
 
     public static boolean isSquad(Event event) {
         return "squad".equals(event.getSignupMode());
@@ -40,6 +46,14 @@ public class EventSignupPolicy {
     /** A null deadline is open-ended; a configured exact cutoff is already closed. */
     public boolean isCancellationClosed(Event event, LocalDateTime now) {
         return event.getSignupEnd() != null && !now.isBefore(event.getSignupEnd());
+    }
+
+    // The winter attendance view omits every account linked to more than one participant.
+    public boolean nowcoderUidTaken(Long eventId, Long userId, String uid) {
+        return personal.selectCount(new QueryWrapper<SignupPersonal>()
+                .eq("event_id", eventId).ne("user_id", userId)
+                .in("status", List.of("approved", "pending"))
+                .apply("TRIM(contest_account) = {0}", uid)) > 0;
     }
 
     public String memberConflict(Long eventId, List<Long> memberIds, Long personalId, Long teamId) {

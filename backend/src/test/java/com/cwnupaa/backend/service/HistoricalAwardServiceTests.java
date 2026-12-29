@@ -51,6 +51,8 @@ class HistoricalAwardServiceTests {
         new ResourceDatabasePopulator(new FileSystemResource("../SQL/migration_besti_team_space.sql")).execute(context.getBean(DataSource.class));
         for(String column:List.of("award_division VARCHAR(24)","award_level VARCHAR(20)","award_grade VARCHAR(20)","contest_stage VARCHAR(30)","contest_award VARCHAR(20)")) db.execute("ALTER TABLE besti_member_record ADD "+column);
         new ResourceDatabasePopulator(new FileSystemResource("../SQL/migration_besti_history_claims.sql")).execute(context.getBean(DataSource.class));
+        db.execute("ALTER TABLE besti_member_record ADD import_batch_id bigint");
+        db.execute("CREATE TABLE besti_result_identity(batch_id bigint,user_id bigint,real_name text,student_number text)");
         source=new ArrayList<>();source.add(honor("formal",true,"regional","银牌","",List.of("张三","李四")));
         source.add(honor("star",false,"regional","","铜牌",List.of("张三","李四")));
         source.add(honor("prelim",true,"preliminary","","",List.of("张三","李四")));

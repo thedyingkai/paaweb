@@ -24,6 +24,7 @@ services:
       - ./SQL/migration_besti_selection.sql:/docker-entrypoint-initdb.d/13-besti-selection.sql:ro
       - ./SQL/migration_besti_competition_points.sql:/docker-entrypoint-initdb.d/14-besti-competition-points.sql:ro
       - ./SQL/migration_besti_contest_score.sql:/docker-entrypoint-initdb.d/15-besti-contest-score.sql:ro
+      - ./SQL/migration_besti_result_import.sql:/docker-entrypoint-initdb.d/16-besti-result-import.sql:ro
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
@@ -35,6 +36,7 @@ services:
   backend:
     build: ./backend
     environment:
+      BESTI_AWARD_OCR_URL: http://award-ocr:8091/recognize
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-paaweb}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-paaweb}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Run bash scripts/init-env.sh first}
@@ -60,7 +62,21 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
-    networks: [app_network]
+    networks: [app_network, award_internal]
+
+  award-ocr:
+    build: ./deploy/award-ocr
+    image: paaweb-award-ocr:20261229-v1
+    restart: unless-stopped
+    networks: [award_internal]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 600m
+    cpus: 2
 
   frontend:
     build:
@@ -101,5 +117,7 @@ volumes:
   uploads:
 
 networks:
+  award_internal:
+    internal: true
   app_network:
     driver: bridge

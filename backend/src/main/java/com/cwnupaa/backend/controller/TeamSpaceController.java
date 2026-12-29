@@ -238,8 +238,9 @@ public class TeamSpaceController {
     public Result<?> saveRecord(HttpServletRequest request,@RequestBody MemberRecord r) {
         var u=verifiedUser(request); validate(r);
         if (r.id()==null) return Result.success(Map.of("id",insertRecord(r,u.getUserId(),u.getUserId())));
-        var existing=row("SELECT user_id,version,history_link_id FROM besti_member_record WHERE id=? FOR UPDATE",r.id());
+        var existing=row("SELECT user_id,version,history_link_id,import_batch_id FROM besti_member_record WHERE id=? FOR UPDATE",r.id());
         require(number(existing,"user_id")==u.getUserId(),"只能修改自己的记录");
+        if(existing.get("import_batch_id")!=null) throw error(HttpStatus.CONFLICT,"名单导入的成绩不能改写为自填记录");
         if(existing.get("history_link_id")!=null) throw error(HttpStatus.CONFLICT,"历史战绩须由管理员在归属管理中修正，不能改写为自填奖项");
         if (r.version()==null || number(existing,"version")!=r.version()) throw error(HttpStatus.CONFLICT,"记录已更新，请刷新后再保存");
         db.update("UPDATE besti_member_record SET kind=?,family=?,title=?,organization=?,result=?,team_name=?,start_date=?,end_date=?,source_url=?,notes=?,status='pending',review_note='',reviewed_by=NULL,version=version+1,updated_at=now(),award_level=?,award_grade=?,contest_stage=?,contest_award=?,award_division=?,contest_score=NULL WHERE id=?",
@@ -269,10 +270,11 @@ public class TeamSpaceController {
     @DeleteMapping("/records/{id}")
     public Result<?> deleteRecord(HttpServletRequest request,@PathVariable long id) {
         var u=verifiedUser(request);
-        var existing=row("SELECT user_id,history_link_id FROM besti_member_record WHERE id=?",id);
+        var existing=row("SELECT user_id,history_link_id,import_batch_id FROM besti_member_record WHERE id=?",id);
         require(number(existing,"user_id")==u.getUserId(),"只能删除自己的记录");
         if(existing.get("history_link_id")!=null) throw error(HttpStatus.CONFLICT,"历史战绩须由管理员核验撤销归属");
-        int changed=db.update("DELETE FROM besti_member_record WHERE id=? AND user_id=? AND history_link_id IS NULL",id,u.getUserId());
+        if(existing.get("import_batch_id")!=null) throw error(HttpStatus.CONFLICT,"名单导入的成绩不能自行删除");
+        int changed=db.update("DELETE FROM besti_member_record WHERE id=? AND user_id=? AND history_link_id IS NULL AND import_batch_id IS NULL",id,u.getUserId());
         if(changed==0) throw error(HttpStatus.NOT_FOUND,"记录不存在或不属于你");
         RatingRefreshRequested.publish(ratingEvents);
         return Result.success("已删除");

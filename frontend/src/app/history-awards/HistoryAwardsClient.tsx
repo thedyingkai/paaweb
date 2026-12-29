@@ -1,6 +1,7 @@
 "use client";
 import { contestResultLabel } from '@/lib/awardCounts';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Alert, Button, Card, Checkbox, Empty, Form, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import MoreActions from '../components/MoreActions';
@@ -12,7 +13,7 @@ import { downloadExcelTemplate, readExcelRows } from '@/utils/excelImport';
 
 type Slot = { index: number; memberName: string; status: string; own: boolean; canClaim: boolean; claimId?: number; claimStatus?: string; claimVersion?: number };
 type Honor = { uid: string; event?: string; title?: string; date?: string; academicYear?: string; family: string; tier?: string; team?: string; members?: string[]; official?: boolean; contestAward?: string; equivalentContestAward?: string; sourceHash: string; sources?: { name: string; url: string }[]; slots: Slot[] };
-type Catalog = { items: Honor[]; total: number; realName: string; school: string; manager: boolean };
+type Catalog = { items: Honor[]; total: number; realName: string; school: string; manager: boolean; canImport?: boolean };
 type Claim = { id: number; link_id: number; version: number; status: string; member_index: number; member_name: string; claimant_name: string; claimant_school: string; claimant_number: string; evidence_notes: string; evidence_url: string; review_note: string; updated_at: string; sourceChanged: boolean; honor: Honor };
 type Assignment = { id: number; version: number; status: string; member_index: number; real_name: string; student_number: string; school_name: string; user_id?: number; sourceChanged: boolean; honor: Honor };
 type RosterRow = { honorUid: string; memberIndex: number; school: string; studentNumber: string; realName: string };
@@ -31,12 +32,21 @@ const badge = (h?: Honor) => (
 const sourceLinks = (h?: Honor) => <Space wrap>{h?.sources?.map(s => <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">{s.name} ↗</a>)}</Space>;
 
 export default function HistoryAwardsClient({admin = false}: {admin?: boolean}) {
+  return <Suspense fallback={<Spin />}><SelectedHistory admin={admin} /></Suspense>;
+}
+
+function SelectedHistory({admin}: {admin: boolean}) {
+  const params = useSearchParams();
+  const selected = params.get('uid') || '';
+  return <HistoryTable key={selected} admin={admin} uid={selected} showAll={params.get('mine') === 'false'} />;
+}
+
+function HistoryTable({admin,uid,showAll}: {admin:boolean; uid:string; showAll:boolean}) {
   const [data,setData] = useState<Catalog>();
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [keyword,setKeyword] = useState('');
-  const [onlyMine,setOnlyMine] = useState(!admin);
-  const [uid,setUid] = useState('');
+  const [onlyMine,setOnlyMine] = useState(!admin && !uid && !showAll);
   const [tab,setTab] = useState('catalog');
   const [claims,setClaims] = useState<Claim[]>([]);
   const [assignments,setAssignments] = useState<Assignment[]>([]);
@@ -53,29 +63,45 @@ export default function HistoryAwardsClient({admin = false}: {admin?: boolean}) 
   const [auditRows,setAuditRows] = useState<Record<string,unknown>[] | null>(null);
   const [claimForm] = Form.useForm();
   const [singleForm] = Form.useForm();
-  useEffect(() => {
-    const selected=new URLSearchParams(window.location.search).get('uid') || '';
-    if(selected) {setUid(selected);setOnlyMine(false);}
-  },[]);
+  const requestId = useRef(0);
   const load = useCallback(async () => {
-    setBusy(true);setError('');
+    const id = ++requestId.current;
+    setBusy(true);
+    setError('');
     try {
-      const query=new URLSearchParams({keyword,uid,mine:String(onlyMine)});
-      const catalog=await teamApi<Catalog>('/history/catalog?'+query);
-      if(admin && !catalog.manager) throw new Error('需要用户管理或系统管理权限');
+      const query = new URLSearchParams({keyword, uid, mine:String(onlyMine)});
+      const catalog = await teamApi<Catalog>('/history/catalog?' + query);
+      if (id !== requestId.current) return;
+      if (admin && !catalog.manager) throw new Error('需要用户管理或系统管理权限');
       setData(catalog);
-      if(tab==='claims' || tab==='review') setClaims(await teamApi<Claim[]>('/history/claims?review='+String(tab==='review')));
-      if(tab==='links') setAssignments(await teamApi<Assignment[]>('/history/links'));
-    } catch(e) {setError(teamError(e));} finally {setBusy(false);}
-  },[admin,keyword,uid,onlyMine,tab]);
-  useEffect(() => {void load();},[load]);
+      if (tab === 'claims' || tab === 'review') {
+        const next = await teamApi<Claim[]>('/history/claims?review=' + String(tab === 'review'));
+        if (id === requestId.current) setClaims(next);
+      } else if (tab === 'links') {
+        const next = await teamApi<Assignment[]>('/history/links');
+        if (id === requestId.current) setAssignments(next);
+      }
+    } catch(e) {
+      if (id === requestId.current) setError(teamError(e));
+    } finally {
+      if (id === requestId.current) setBusy(false);
+    }
+  }, [admin, keyword, uid, onlyMine, tab]);
+  const invalidateCatalog = useCallback(() => { requestId.current++; }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(load, 0);
+    return () => {
+      window.clearTimeout(timer);
+      invalidateCatalog();
+    };
+  }, [load, invalidateCatalog]);
   const submitClaim = async (values: {memberIndex: number; notes: string; evidenceUrl?: string}) => {
     if(!claimHonor) return;
     setSaving(true);
     try {
       const slot=claimHonor.slots.find(s=>s.index===values.memberIndex);
       await teamApi('/history/claims','POST',{...values,honorUid:claimHonor.uid,sourceHash:claimHonor.sourceHash,version:slot?.claimVersion});
-      message.success('认领申请已提交，等待管理员核验');setClaimHonor(undefined);setTab('claims');await load();
+      message.success('认领申请已提交，等待管理员核验');setClaimHonor(undefined);setTab('claims');
     } catch(e) {message.error(teamError(e));} finally {setSaving(false);}
   };
   const decide = async (approved: boolean) => {
@@ -113,7 +139,7 @@ export default function HistoryAwardsClient({admin = false}: {admin?: boolean}) 
     try {
       const result=await teamApi<{matched:number;waiting:number}>('/history/roster/import','POST',{rows:roster,token:preview.token});
       message.success(`已关联 ${result.matched} 个队员名额，${result.waiting} 个等待实名认证`);
-      setImportOpen(false);setPreview(undefined);setRoster([]);setTab('links');await load();
+      setImportOpen(false);setPreview(undefined);setRoster([]);if(tab==='links') await load(); else setTab('links');
     } catch(e) {message.error(teamError(e));setPreview(undefined);} finally {setSaving(false);}
   };
   const revokeLink = async () => {
@@ -133,6 +159,7 @@ export default function HistoryAwardsClient({admin = false}: {admin?: boolean}) 
         { href: '/honor', label: '校队荣誉墙' },
         { href: '/team-space', label: '我的参赛档案' },
         !admin && data?.manager && { href: '/admin/history-awards', label: '管理归属与审核' },
+        data?.canImport && { href: '/admin/results-import', label: '导入比赛成绩' },
       ]} />
     </div>
     <Typography.Paragraph type="secondary">将 ICPC、CCPC 历史战绩关联到实际参赛者。正式奖项、打星成绩和参赛经历分别保留原始记录。</Typography.Paragraph>
@@ -143,9 +170,14 @@ export default function HistoryAwardsClient({admin = false}: {admin?: boolean}) 
       <Spin spinning={busy}>
         {tab==='catalog' && <>
           <Space wrap style={{marginBottom:20}}>
-            <Input.Search allowClear placeholder="比赛、队伍或队员姓名" onSearch={setKeyword} style={{width:280}} />
+            <Input.Search allowClear placeholder="比赛、队伍或队员姓名" onSearch={setKeyword} style={{width:'min(280px, 100%)'}} />
             {!admin && <Checkbox checked={onlyMine} onChange={e=>setOnlyMine(e.target.checked)}>只看同名或已申请的战绩</Checkbox>}
-            {uid && <Button onClick={()=>setUid('')}>查看全部战绩</Button>}
+            {uid && <Button onClick={()=>{
+              const url=new URL(window.location.href);
+              url.searchParams.delete('uid');
+              if(!admin) url.searchParams.set('mine','false');
+              window.history.replaceState(null,'',url.pathname+url.search);
+            }}>查看全部战绩</Button>}
             {admin && <><Button icon={<DownloadOutlined />} onClick={()=>void exportRoster()}>下载完整名单模板</Button><Button icon={<UploadOutlined />} onClick={()=>{setPreview(undefined);setRoster([]);setImportOpen(true);}}>导入归属名单</Button></>}
           </Space>
           <Table<Honor> rowKey="uid" dataSource={data.items} pagination={{pageSize:15,showSizeChanger:true,showTotal:n=>`共 ${n} 条战绩`}} scroll={{x:950}} locale={{emptyText:<Empty description={onlyMine?'没有同名战绩，可取消“只看同名”筛选查找':'当前筛选下没有历史战绩'} />}} columns={[

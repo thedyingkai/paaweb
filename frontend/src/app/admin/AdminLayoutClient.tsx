@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   DashboardOutlined,
   TrophyOutlined,
@@ -64,89 +64,63 @@ function getItem(
   return { key, icon, children, label: finalLabel } as MenuItem;
 }
 
+function AccessDenied() {
+  const navigate = useNavigate();
+  const [countdown, setCountdown] = useState(3);
+  useEffect(() => {
+    const timer = window.setInterval(() => setCountdown(value => Math.max(0, value - 1)), 1000);
+    const redirect = window.setTimeout(() => navigate('/', { replace: true }), 3000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(redirect);
+    };
+  }, [navigate]);
+
+  return (
+    <Result
+      status="403"
+      title="403 Forbidden"
+      subTitle={`您没有权限访问管理后台，将在 ${countdown} 秒后返回首页。`}
+      extra={<Button type="primary" onClick={() => navigate('/')}>立即返回</Button>}
+    />
+  );
+}
+
 const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const { token: { colorBgContainer } } = theme.useToken();
-  const [user, setUser] = useState<AdminUser | null>(null);
-  const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
-  const [countdown, setCountdown] = useState(3);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [user, setUser] = useState<AdminUser | null>();
 
   useEffect(() => {
     const updateViewport = () => setIsMobile(window.innerWidth < 992);
     updateViewport();
     window.addEventListener('resize', updateViewport);
+    return () => window.removeEventListener('resize', updateViewport);
+  }, []);
 
-    const storedUser = readStoredUser() as AdminUser | null;
-    if (!storedUser?.userId) {
-      navigate('/login');
-      return;
-    }
-    setUser(storedUser);
-    setIsAuthorized(isRoleAllowed(storedUser));
-
-    // 复用全局鉴权同步：与 ClientRuntime 的请求合并去重，并且带 X-Auth-Sync 头，
-    // 即使被限流也不会把管理员重定向到 /busy。
-    void refreshAuth().then((fresh) => {
-      const current = (fresh ?? readStoredUser()) as AdminUser | null;
-      if (!current) {
-        navigate('/login');
+  useEffect(() => {
+    let active = true;
+    const syncAuthorization = () => setUser(readStoredUser() as AdminUser | null);
+    // 与 ClientRuntime 共用同一次请求，先核实会话再决定是否跳转。
+    void refreshAuth().then(() => {
+      if (!active) return;
+      const current = readStoredUser() as AdminUser | null;
+      if (!current?.userId) {
+        const destination = window.location.pathname + window.location.search;
+        navigate('/login?redirect=' + encodeURIComponent(destination), { replace: true });
         return;
       }
       setUser(current);
-      setIsAuthorized(isRoleAllowed(current));
+      window.addEventListener('auth-state-change', syncAuthorization);
     });
-
     return () => {
-      window.removeEventListener('resize', updateViewport);
+      active = false;
+      window.removeEventListener('auth-state-change', syncAuthorization);
     };
   }, [navigate]);
-
-  // 权限被实时撤销（管理员改角色/权限，或身份状态变化）时也要走同一套倒计时，
-  // 否则界面会停在"将在 3 秒后返回首页"却永远不返回。
-  useEffect(() => {
-    if (isAuthorized !== false) {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-      return;
-    }
-
-    setCountdown(3);
-    timerRef.current = setInterval(() => {
-      setCountdown(prev => {
-        if (prev <= 1) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          timerRef.current = null;
-          navigate('/');
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [isAuthorized, navigate]);
-
-  useEffect(() => {
-    const syncAuthorization = () => {
-      const currentUser = readStoredUser() as AdminUser | null;
-      setUser(currentUser);
-      setIsAuthorized(currentUser ? isRoleAllowed(currentUser) : false);
-    };
-
-    window.addEventListener('auth-state-change', syncAuthorization);
-    return () => window.removeEventListener('auth-state-change', syncAuthorization);
-  }, []);
 
   const isSuperAdmin = user?.role === 'supper_admin' || user?.role === 'super_admin';
   const isSchoolAdmin = user?.role === 'school_admin';
@@ -202,13 +176,13 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
     if (hasPerm('manage_training')) contentItems.push(getItem('培训管理', '/admin/training'));
     if (hasPerm('manage_category')) contentItems.push(getItem('赛事类别管理', '/admin/contest/category'));
     if (hasPerm('manage_contest')) contentItems.push(getItem('赛事列表', '/admin/contest'));
+    if (hasPerm('manage_sys')) contentItems.push(getItem('成绩导入', '/admin/results-import'));
     if (isSuperAdmin) contentItems.push(getItem('批量邮件', '/admin/bulk-email'));
     if (contentItems.length > 0) items.push(getItem('内容发布', 'content-publish', <TrophyOutlined />, contentItems));
 
-    const userSubItems: MenuItem[] = [
-      getItem('数据面板', '/admin/data-panel'),
-    ];
+    const userSubItems: MenuItem[] = [];
     if (hasPerm('manage_user')) {
+      userSubItems.push(getItem('数据面板', '/admin/data-panel'));
       userSubItems.push(getItem('实名审核', '/admin/auth-audit'));
       userSubItems.push(getItem('用户列表', '/admin/users'));
     }
@@ -218,7 +192,7 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
       userSubItems.push(getItem('管理员管理', '/admin/roles'));
       userSubItems.push(getItem('权限管理', '/admin/permissions'));
     }
-    items.push(getItem('用户管理', 'user-management', <TeamOutlined />, userSubItems));
+    if (userSubItems.length > 0) items.push(getItem('用户管理', 'user-management', <TeamOutlined />, userSubItems));
 
     const certSubItems: MenuItem[] = [
       getItem('证书审核', '/admin/certificate'),
@@ -252,7 +226,9 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
     }
     if (isAdminUser) return true;
     if (path === '/admin' || path === '/admin/') return true;
-    if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/data-panel')) return true;
+    if (path.startsWith('/admin/dashboard')) return true;
+    if (path.startsWith('/admin/data-panel')) return hasPerm('manage_user');
+    if (path.startsWith('/admin/results-import')) return hasPerm('manage_sys');
     if (path.startsWith('/admin/auth-audit')) return hasPerm('manage_user');
     if (path.startsWith('/admin/history-awards')) return hasPerm('manage_user') || hasPerm('manage_sys');
     if (path.startsWith('/admin/team-recruitment')) return hasPerm('manage_sys');
@@ -277,18 +253,8 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
     return false;
   };
 
-  if (isAuthorized === null) return null;
-
-  if (!isAuthorized) {
-    return (
-      <Result
-        status="403"
-        title="403 Forbidden"
-        subTitle={`您没有权限访问管理后台，将在 ${countdown} 秒后返回首页。`}
-        extra={<Button type="primary" onClick={() => navigate('/')}>立即返回</Button>}
-      />
-    );
-  }
+  if (user === undefined) return null;
+  if (!isRoleAllowed(user)) return <AccessDenied />;
 
   if (!checkPagePermission(location.pathname)) {
     if (isSchoolAdmin && (location.pathname === '/admin' || location.pathname === '/admin/' || location.pathname.startsWith('/admin/dashboard'))) {
@@ -333,6 +299,7 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
     '/admin/notice': '公告管理',
     '/admin/training': '培训发布',
     '/admin/contest': '赛事列表',
+    '/admin/results-import': '成绩导入',
     '/admin/contest/category': '赛事类别',
     '/admin/certificate': '证书审核',
     '/admin/certificate/weights': '荣誉权重',
@@ -381,8 +348,8 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
   const logicalSection = (() => {
     if (selectedRoute.startsWith('/admin/content/')) return { label: '内容展示', href: selectedRoute };
     if (selectedRoute.startsWith('/admin/system/') || selectedRoute === '/admin/app-key' || selectedRoute === '/admin/qq-bot') return { label: '系统配置', href: selectedRoute };
-    if (['/admin/notice', '/admin/training', '/admin/contest/category', '/admin/contest', '/admin/bulk-email'].includes(selectedRoute)) return { label: '内容发布', href: selectedRoute };
-    if (['/admin/data-panel', '/admin/auth-audit', '/admin/users', '/admin/oj-accounts', '/admin/roles', '/admin/permissions'].includes(selectedRoute)) return { label: '用户管理', href: selectedRoute };
+    if (['/admin/notice', '/admin/training', '/admin/contest/category', '/admin/contest', '/admin/results-import', '/admin/bulk-email'].includes(selectedRoute)) return { label: '内容发布', href: selectedRoute };
+    if (['/admin/data-panel', '/admin/auth-audit', '/admin/users', '/admin/oj-accounts', '/admin/roles', '/admin/permissions', '/admin/history-awards'].includes(selectedRoute)) return { label: '用户管理', href: selectedRoute };
     if (selectedRoute.startsWith('/admin/certificate')) return { label: '证书管理', href: selectedRoute };
     if (['/admin/org', '/admin/org/info', '/admin/term'].includes(selectedRoute)) return { label: '组织管理', href: selectedRoute };
     return null;
@@ -421,7 +388,8 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflowY: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
           <Menu 
             theme="dark" 
-            defaultSelectedKeys={getSelectedKeys()} 
+            selectedKeys={getSelectedKeys()}
+            defaultOpenKeys={selectedRoute === '/admin/results-import' ? ['content-publish'] : undefined}
             mode="inline" 
             items={menuItems} 
             onClick={(e) => {
@@ -429,7 +397,6 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
               navigate(e.key);
               if (isMobile) setCollapsed(true);
             }} 
-            selectedKeys={getSelectedKeys()} 
           />
         </div>
       </Sider>
@@ -446,6 +413,8 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
             <Button
               type="text"
               icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              aria-label={collapsed ? '展开管理菜单' : '收起管理菜单'}
+              aria-expanded={!collapsed}
               onClick={() => setCollapsed(!collapsed)}
               style={{ fontSize: '16px', width: 64, height: 64, marginLeft: -24 }}
             />
@@ -463,7 +432,7 @@ const AdminLayoutClient = ({ children }: { children: React.ReactNode }) => {
           </Dropdown>
         </Header>
         <Content className="admin-content-shell" style={{ margin: '16px 16px' }}>
-          <Breadcrumb style={{ margin: '0 0 16px 0' }} items={[{ title: <Link href="/admin">Admin</Link> }, ...breadcrumbItems]} />
+          <Breadcrumb style={{ margin: '0 0 16px 0' }} items={[{ title: <Link href="/admin">管理中心</Link> }, ...breadcrumbItems]} />
           <div className="admin-content-panel" style={{ padding: 24, minHeight: 360, background: colorBgContainer, borderRadius: 8 }}>
             {children}
           </div>

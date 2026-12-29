@@ -62,6 +62,7 @@ type Entry = {
   status: string;
   review_note: string;
   history_link_id?: number;
+  import_batch_id?: number;
   is_starred?: boolean;
 };
 type RecordForm = {
@@ -380,7 +381,7 @@ export default function TeamSpaceClient() {
                       title: "操作",
                       render: (_, r) => (
                         <Space>
-                          {r.history_link_id ? <Link href="/history-awards">查看历史归属</Link> : tab === "review" ? (
+                          {r.history_link_id ? <Link href="/history-awards">查看历史归属</Link> : r.import_batch_id ? <span>名单导入</span> : tab === "review" ? (
                             <Button
                               size="small"
                               onClick={() => {

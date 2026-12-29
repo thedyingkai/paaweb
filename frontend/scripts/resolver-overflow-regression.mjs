@@ -9,9 +9,21 @@ const source = readFileSync(new URL('../src/app/components/ResolverAwards.tsx', 
 const css = readFileSync(new URL('../src/app/components/ResolverAwards.css', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
 const originalRequire = createRequire(import.meta.url);
+function dependency(path) {
+  const api = {};
+  const code = ts.transpileModule(readFileSync(new URL('../src/' + path + '.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  new Function('exports', code)(api);
+  return api;
+}
+const utils = {
+  '@/app/utils/boardParticipants': dependency('app/utils/boardParticipants'),
+  '@/utils/advisorNames': dependency('utils/advisorNames'),
+};
 function load(react) {
   const api = {};
-  new Function('require', 'exports', compiled)(name => name.endsWith('.css') ? {} : name === 'react' ? react : originalRequire(name), api);
+  new Function('require', 'exports', compiled)(name => name.endsWith('.css') ? {} : name === 'react' ? react : utils[name] || originalRequire(name), api);
   return api;
 }
 const { ResolverAwardView } = load(React);

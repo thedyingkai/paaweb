@@ -3,6 +3,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import {
+  Alert,
   Avatar,
   Button,
   Card,
@@ -33,7 +34,7 @@ import {
   UsergroupAddOutlined
 } from '@ant-design/icons';
 import axios from 'axios';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readStoredUser } from '@/utils/auth';
 import { userDisplayName, userSearchLabel, type UserSearchResult } from '@/types/user';
 
@@ -73,22 +74,53 @@ const EventTeams = ({ userId, allowCreate = false }: EventTeamsProps) => {
   const [selectedInviteUser, setSelectedInviteUser] = useState<number | null>(null);
   const [createForm] = Form.useForm();
   const [editForm] = Form.useForm();
+  const [loadError, setLoadError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const searchSequence = useRef(0);
+  const pendingAction = useRef(false);
 
   const currentUser = readStoredUser();
   const isOwnProfile = Number(currentUser?.userId) === Number(userId);
 
   const fetchTeams = useCallback(async () => {
-    if (!isOwnProfile) {
-      setTeams([]);
-      return;
+    if (!isOwnProfile) return;
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await axios.get<{ code: number; data?: Team[]; msg?: string }>('/api/team/my-teams');
+      if (res.data.code !== 200) throw new Error(res.data.msg || '队伍列表加载失败');
+      setTeams(res.data.data || []);
+    } catch (error) {
+      setLoadError(axios.isAxiosError(error) ? error.response?.data?.msg || '公开赛事队伍加载失败，请重试。'
+        : error instanceof Error ? error.message : '公开赛事队伍加载失败，请重试。');
+    } finally {
+      setLoading(false);
     }
-    const res = await axios.get<{ code: number; data?: Team[] }>('/api/team/my-teams');
-    if (res.data.code === 200) setTeams(res.data.data || []);
   }, [isOwnProfile]);
 
   useEffect(() => {
-    fetchTeams().catch(() => setTeams([]));
+    void fetchTeams();
   }, [fetchTeams]);
+
+  const submitTeamAction = async (path: string, data: object, success: string, close?: () => void) => {
+    if (pendingAction.current) return;
+    pendingAction.current = true;
+    setSaving(true);
+    try {
+      const res = await axios.post<{ code: number; msg?: string }>(`/api/team/${path}`, data);
+      if (res.data.code !== 200) return message.error(res.data.msg || '操作失败');
+      message.success(success);
+      close?.();
+      await fetchTeams();
+    } catch (error) {
+      message.error(axios.isAxiosError(error) && error.response?.data?.msg || '无法确认操作结果，请刷新队伍列表。');
+      await fetchTeams();
+    } finally {
+      pendingAction.current = false;
+      setSaving(false);
+    }
+  };
 
   const joinedTeams = useMemo(() => teams.filter(team => team.myStatus === '1'), [teams]);
   const pendingTeams = useMemo(() => teams.filter(team => team.myStatus === '0'), [teams]);
@@ -103,15 +135,10 @@ const EventTeams = ({ userId, allowCreate = false }: EventTeamsProps) => {
 
   const handleCreateTeam = async (values: { teamName: string; introduce?: string }) => {
     if (!ensureNormalAccount()) return;
-    const res = await axios.post<{ code: number; msg?: string }>('/api/team/create', { ...values, leaderId: userId });
-    if (res.data.code === 200) {
-      message.success('创建成功');
+    await submitTeamAction('create', values, '创建成功', () => {
       setCreateOpen(false);
       createForm.resetFields();
-      fetchTeams();
-    } else {
-      message.error(res.data.msg || '创建失败');
-    }
+    });
   };
 
   const openEditModal = (team: Team) => {
@@ -126,48 +153,55 @@ const EventTeams = ({ userId, allowCreate = false }: EventTeamsProps) => {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('uploaderId', String(userId));
-    const res = await axios.post<{ code: number; data?: number; msg?: string }>('/api/file/upload', formData);
-    if (res.data.code === 200 && res.data.data) {
+    try {
+      const res = await axios.post<{ code: number; data?: number; msg?: string }>('/api/file/upload', formData);
+      if (res.data.code !== 200 || !res.data.data) return message.error(res.data.msg || '上传失败');
       setTeamAvatarFileId(res.data.data);
       const reader = new FileReader();
       reader.onload = event => setTeamAvatarUrl(String(event.target?.result || ''));
       reader.readAsDataURL(file);
       message.success('头像上传成功');
-    } else {
-      message.error(res.data.msg || '上传失败');
+    } catch {
+      message.error('头像上传失败，请重试。');
     }
   };
 
   const handleUpdateTeam = async (values: { teamName: string; introduce?: string }) => {
     if (!editingTeam) return;
-    const res = await axios.post<{ code: number; msg?: string }>('/api/team/update', {
+    await submitTeamAction('update', {
       teamId: editingTeam.teamId,
-      leaderId: userId,
       teamName: values.teamName,
       introduce: values.introduce,
       teamImageId: teamAvatarFileId
-    });
-    if (res.data.code === 200) {
-      message.success('更新成功');
-      setEditOpen(false);
-      fetchTeams();
-    } else {
-      message.error(res.data.msg || '更新失败');
-    }
+    }, '更新成功', () => setEditOpen(false));
   };
 
-  const handleUserSearch = async (keyword: string) => {
-    if (!keyword) return;
+  const handleUserSearch = async (value: string) => {
+    const seq = ++searchSequence.current;
+    const keyword = value.trim();
+    setUserOptions([]);
+    if (keyword.length < 2) {
+      setFetchingUser(false);
+      return;
+    }
     setFetchingUser(true);
     try {
       const res = await axios.get<{ code: number; data?: UserProfile[] }>('/api/user/search', { params: { keyword } });
-      if (res.data.code === 200) setUserOptions(res.data.data || []);
+      if (seq !== searchSequence.current) return;
+      if (res.data.code !== 200) throw new Error();
+      const members = teams.find(team => team.teamId === currentTeamId)?.members || [];
+      const joined = new Set([userId, ...members.map(member => member.userId)]);
+      setUserOptions((res.data.data || []).filter(user => !joined.has(user.userId)));
+    } catch {
+      if (seq === searchSequence.current) message.error('昵称搜索失败，请重试。');
     } finally {
-      setFetchingUser(false);
+      if (seq === searchSequence.current) setFetchingUser(false);
     }
   };
 
   const openInviteModal = (teamId: number) => {
+    searchSequence.current++;
+    setFetchingUser(false);
     setCurrentTeamId(teamId);
     setSelectedInviteUser(null);
     setUserOptions([]);
@@ -180,51 +214,25 @@ const EventTeams = ({ userId, allowCreate = false }: EventTeamsProps) => {
       return;
     }
     if (!ensureNormalAccount()) return;
-    const res = await axios.post<{ code: number; msg?: string }>('/api/team/invite', {
-      teamId: currentTeamId,
-      inviterId: userId,
-      targetUserId: selectedInviteUser
-    });
-    if (res.data.code === 200) {
-      message.success('邀请已发送');
-      setInviteOpen(false);
-    } else {
-      message.error(res.data.msg || '发送失败');
-    }
+    await submitTeamAction('invite', {
+      teamId: currentTeamId, targetUserId: selectedInviteUser,
+    }, '邀请已发送', () => setInviteOpen(false));
   };
 
   const handleInviteResponse = async (teamId: number, accept: boolean) => {
     if (accept && !ensureNormalAccount()) return;
-    const res = await axios.post<{ code: number; msg?: string }>('/api/team/handle-invite', { teamId, userId, accept });
-    if (res.data.code === 200) {
-      message.success(accept ? '已加入队伍' : '已拒绝');
-      fetchTeams();
-    } else {
-      message.error(res.data.msg || '操作失败');
-    }
+    await submitTeamAction('handle-invite', { teamId, accept }, accept ? '已加入队伍' : '已拒绝');
   };
 
-  const handleRemoveMember = async (teamId: number, memberId: number) => {
-    const res = await axios.post<{ code: number; msg?: string }>('/api/team/remove', { teamId, memberId, operatorId: userId });
-    if (res.data.code === 200) {
-      message.success('操作成功');
-      fetchTeams();
-    } else {
-      message.error(res.data.msg || '操作失败');
-    }
-  };
+  const handleRemoveMember = (teamId: number, memberId: number) =>
+    submitTeamAction('remove', { teamId, memberId }, '操作成功');
 
-  const handleDisbandTeam = async (teamId: number) => {
-    const res = await axios.post<{ code: number; msg?: string }>('/api/team/disband', { teamId, operatorId: userId });
-    if (res.data.code === 200) {
-      message.success('队伍已解散');
-      fetchTeams();
-    } else {
-      message.error(res.data.msg || '操作失败');
-    }
-  };
+  const handleDisbandTeam = (teamId: number) => submitTeamAction('disband', { teamId }, '队伍已解散');
 
-  if (!isOwnProfile || (!allowCreate && !teams.length)) return null;
+  if (!isOwnProfile) return null;
+  if (loadError) return <Alert showIcon type="warning" title={loadError} action={<Button onClick={fetchTeams}>重试</Button>} />;
+  if (loading && !teams.length) return <Spin />;
+  if (!allowCreate && !teams.length) return null;
 
   return (
     <div className="team-manager">
@@ -315,14 +323,14 @@ const EventTeams = ({ userId, allowCreate = false }: EventTeamsProps) => {
         />
       ) : allowCreate && !pendingTeams.length ? <Empty description="暂无公开赛事队伍" /> : null}
 
-      {allowCreate && <Modal title="创建参赛队伍" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={() => createForm.submit()} destroyOnHidden>
+      {allowCreate && <Modal title="创建参赛队伍" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={() => createForm.submit()} confirmLoading={saving} destroyOnHidden>
         <Form form={createForm} onFinish={handleCreateTeam} layout="vertical">
-          <Form.Item name="teamName" label="队伍名称" rules={[{ required: true, message: '请输入队伍名称' }]}><Input className="bits-input" /></Form.Item>
-          <Form.Item name="introduce" label="队伍宣言"><Input.TextArea className="bits-input" rows={3} /></Form.Item>
+          <Form.Item name="teamName" label="队伍名称" rules={[{ required: true, whitespace: true, message: '请输入队伍名称' }]}><Input maxLength={15} showCount className="bits-input" /></Form.Item>
+          <Form.Item name="introduce" label="队伍宣言"><Input.TextArea className="bits-input" rows={3} maxLength={100} showCount /></Form.Item>
         </Form>
       </Modal>}
 
-      <Modal title="编辑队伍信息" open={editOpen} onCancel={() => setEditOpen(false)} onOk={() => editForm.submit()} destroyOnHidden>
+      <Modal title="编辑队伍信息" open={editOpen} onCancel={() => setEditOpen(false)} onOk={() => editForm.submit()} confirmLoading={saving} destroyOnHidden>
         <Form form={editForm} onFinish={handleUpdateTeam} layout="vertical">
           <div className="avatar-edit-zone">
             <ImgCrop rotationSlider aspect={1} quality={0.8} modalTitle="裁剪队伍头像">
@@ -334,15 +342,15 @@ const EventTeams = ({ userId, allowCreate = false }: EventTeamsProps) => {
               </Upload>
             </ImgCrop>
           </div>
-          <Form.Item name="teamName" label="队伍名称" rules={[{ required: true }]}><Input className="bits-input" /></Form.Item>
-          <Form.Item name="introduce" label="队伍宣言"><Input.TextArea className="bits-input" rows={3} /></Form.Item>
+          <Form.Item name="teamName" label="队伍名称" rules={[{ required: true, whitespace: true, message: '请输入队伍名称' }]}><Input maxLength={15} showCount className="bits-input" /></Form.Item>
+          <Form.Item name="introduce" label="队伍宣言"><Input.TextArea className="bits-input" rows={3} maxLength={100} showCount /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal title="邀请新成员" open={inviteOpen} onCancel={() => setInviteOpen(false)} onOk={handleSendInvite} okText="发送邀请" destroyOnHidden>
+      <Modal title="邀请新成员" open={inviteOpen} onCancel={() => setInviteOpen(false)} onOk={handleSendInvite} okText="发送邀请" confirmLoading={saving} destroyOnHidden>
         <Select
           showSearch
-          placeholder="输入昵称搜索"
+          placeholder="输入至少 2 个字符的昵称搜索"
           filterOption={false}
           onSearch={handleUserSearch}
           onChange={value => setSelectedInviteUser(Number(value))}
@@ -360,7 +368,7 @@ const EventTeams = ({ userId, allowCreate = false }: EventTeamsProps) => {
             )
           }))}
         />
-        <p className="team-modal-tip"><InfoCircleOutlined /> 仅能搜索到已注册且未加入该队伍的用户。</p>
+        <p className="team-modal-tip"><InfoCircleOutlined /> 按昵称搜索已认证用户。邀请发出后，队员确认加入方可随队报名。</p>
       </Modal>
     </div>
   );

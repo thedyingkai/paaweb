@@ -18,7 +18,7 @@ public class HistoricalResultBoards {
     public static final String PREFIX = "history-";
     private static final String CATALOG = """
             SELECT item FROM jsonb_array_elements(
-                (SELECT content::jsonb FROM sys_intro WHERE category='honors')
+                (SELECT COALESCE(NULLIF(btrim(content),''),'[]')::jsonb FROM sys_intro WHERE category='honors')
             ) AS item
             """;
     private final JdbcTemplate db;
@@ -47,7 +47,7 @@ public class HistoricalResultBoards {
                   AND coalesce(r.contest_award,'')<>'优胜奖'
                   AND ((r.family='蓝桥杯' AND r.contest_stage IN ('national','provincial'))
                     OR (r.family='天梯赛' AND r.award_division='个人奖' AND r.award_level='国家级'))
-                """ + (userId == null ? "" : " AND r.user_id=? ") + """
+                """ + " AND " + HistoricalAwardService.visibleRecordSql("r") + (userId == null ? "" : " AND r.user_id=? ") + """
                 ORDER BY r.user_id, r.family, r.title, r.start_date, r.contest_stage, r.award_division, r.id DESC
                 """;
         return db.query(sql, (rs, index) -> {

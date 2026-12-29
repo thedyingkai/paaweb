@@ -1,91 +1,78 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Table, Card, Button, Tag, Space, Input, message, Popconfirm, Tooltip } from 'antd';
 import { PlusOutlined, SearchOutlined, EditOutlined, TeamOutlined, DeleteOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
 import { useNavigate } from '@/app/admin/_legacy/router';
 import axios from 'axios';
-import dayjs from 'dayjs';
-import { eventSignupPeriod, eventSignupCount } from '@/utils/eventSignup';
+import { eventInstant, type EventItem } from '@/lib/competitions';
+import { eventPhase, eventSignupCount } from '@/utils/eventSignup';
 import ExternalBoardManagerModal from './ExternalBoardManagerModal';
 import { contestTypeText } from '@/utils/contestDisplay';
 
+type ManagedEvent = EventItem & { type: string };
+
 const EventManager: React.FC = () => {
     const navigate = useNavigate();
-    const [list, setList] = useState<any[]>([]);
+    const [list, setList] = useState<ManagedEvent[]>([]);
     const [loading, setLoading] = useState(false);
     const [keyword, setKeyword] = useState('');
     const [configModalVisible, setConfigModalVisible] = useState(false);
-    const [currentEvent, setCurrentEvent] = useState<any>(null);
+    const [currentEvent, setCurrentEvent] = useState<ManagedEvent | null>(null);
+    const requestId = useRef(0);
 
-    useEffect(() => {
-        fetchData();
-    }, []);
-
-    const getEventStatus = (item: any) => {
-        const now = dayjs();
-  if (item.signupMode === 'roster' && now.isBefore(item.eventStart)) return { text: '名单已确定', color: 'blue', status: 'waiting', order: 3 };
-  if (item.signupMode === 'roster') return now.isBefore(item.eventEnd) ? { text: '正在比赛中', color: 'red', status: 'ongoing', order: 4 } : { text: '已结束', color: 'default', status: 'ended', order: 5 };
-        if (now.isBefore(item.signupStart)) return { text: '报名未开始', color: 'orange', status: 'pending', order: 2 };
-        if (!item.signupEnd || now.isBefore(item.signupEnd)) return { text: '报名进行中', color: 'green', status: 'registering', order: 1 };
-        if (now.isBefore(item.eventStart)) return { text: '等待开赛', color: 'blue', status: 'waiting', order: 3 };
-        if (now.isBefore(item.eventEnd)) return { text: '正在比赛中', color: 'red', status: 'ongoing', order: 4 };
-        return { text: '比赛已结束', color: 'default', status: 'ended', order: 5 };
-    };
-
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
+        const id = ++requestId.current;
         setLoading(true);
         try {
-            const res = await axios.get('/api/event/list'); 
-            if (res.data.code === 200) {
-                const eventList = res.data.data || [];
-                
-                eventList.sort((a: any, b: any) => {
-                    const statusA = getEventStatus(a);
-                    const statusB = getEventStatus(b);
-                    
-                    if (statusA.order !== statusB.order) {
-                        return statusA.order - statusB.order;
-                    }
-                    
-                    if (statusA.status === 'registering') {
-                         return (a.signupEnd ? dayjs(a.signupEnd).valueOf() : Number.MAX_SAFE_INTEGER) - (b.signupEnd ? dayjs(b.signupEnd).valueOf() : Number.MAX_SAFE_INTEGER);
-                    } else if (statusA.status === 'pending') {
-                         return dayjs(a.signupStart).valueOf() - dayjs(b.signupStart).valueOf();
-                    } else if (statusA.status === 'waiting') {
-                         return dayjs(a.eventStart).valueOf() - dayjs(b.eventStart).valueOf();
-                    } else if (statusA.status === 'ongoing') {
-                         return dayjs(a.eventEnd).valueOf() - dayjs(b.eventEnd).valueOf();
-                    } else {
-                         return dayjs(b.eventEnd).valueOf() - dayjs(a.eventEnd).valueOf();
-                    }
-                });
-                
-                setList(eventList);
+            const res = await axios.get<{ code: number; data: ManagedEvent[]; msg?: string }>('/api/event/list');
+            if (id !== requestId.current) return;
+            if (res.data.code !== 200) {
+                message.error(res.data.msg || '获取赛事失败');
+                return;
             }
+            const now = Date.now();
+            const sorted = (res.data.data ?? []).map(event => {
+                const { order, status } = eventPhase(event, now);
+                const time = status === 'registering'
+                    ? (event.signupEnd ? eventInstant(event.signupEnd) : Number.MAX_SAFE_INTEGER)
+                    : status === 'pending' ? eventInstant(event.signupStart)
+                    : status === 'waiting' ? eventInstant(event.eventStart)
+                    : status === 'ongoing' ? eventInstant(event.eventEnd) : -eventInstant(event.eventEnd);
+                return { event, order, time };
+            }).sort((a, b) => a.order - b.order || a.time - b.time);
+            setList(sorted.map(row => row.event));
+        } catch {
+            if (id === requestId.current) message.error('获取赛事失败，请重试');
         } finally {
-            setLoading(false);
+            if (id === requestId.current) setLoading(false);
         }
-    };
+    }, []);
+
+    const invalidateList = useCallback(() => { requestId.current++; }, []);
+    useEffect(() => {
+        const timer = window.setTimeout(fetchData, 0);
+        return () => {
+            window.clearTimeout(timer);
+            invalidateList();
+        };
+    }, [fetchData, invalidateList]);
 
     const handleDelete = async (eventId: number) => {
         try {
-            const userStr = localStorage.getItem('user_info');
-            const operatorId = userStr ? JSON.parse(userStr).userId : null;
-            
-            const res = await axios.post('/api/event/delete', { eventId, operatorId });
+            const res = await axios.post('/api/event/delete', { eventId });
             if (res.data.code === 200) {
                 message.success('删除成功');
                 fetchData();
             } else {
                 message.error(res.data.msg);
             }
-        } catch (e) {
+        } catch {
             message.error('操作失败');
         }
     };
 
-    const handleOpenConfig = (record: any) => {
+    const handleOpenConfig = (record: ManagedEvent) => {
         setCurrentEvent(record);
         setConfigModalVisible(true);
     };
@@ -99,7 +86,7 @@ const EventManager: React.FC = () => {
             title: '赛制', 
             dataIndex: 'type', 
             width: 190,
-            render: (val: string, record: any) => {
+            render: (val: string, record: ManagedEvent) => {
                 if (val === 'XCPC') return <Tag color="geekblue">{contestTypeText(val)}</Tag>;
                 if (val === 'GPLT') return <Tag color="purple">{contestTypeText(val)}</Tag>;
                 if (val === 'LANQIAO') return <Tag color="cyan">{contestTypeText(val)}</Tag>;
@@ -109,24 +96,24 @@ const EventManager: React.FC = () => {
         { 
             title: '状态', 
             width: 120,
-            render: (_: any, record: any) => {
-                const status = getEventStatus(record);
+            render: (_: unknown, record: ManagedEvent) => {
+                const status = eventPhase(record);
                 return <Tag color={status.color}>{status.text}</Tag>;
             }
         },
         { 
             title: '报名', 
             width: 120,
-            render: (_: any, record: any) => (
-                <span>{eventSignupCount(record.signupCount,record.maxSignup)}</span>
+            render: (_: unknown, record: ManagedEvent) => (
+                <span>{eventSignupCount(record.signupCount, record.maxSignup, record.isTeam)}</span>
             )
         },
         {
             title: '操作',
             key: 'action',
-            fixed: 'right' as 'right',
+            fixed: 'right' as const,
             width: 320,
-            render: (_: any, record: any) => (
+            render: (_: unknown, record: ManagedEvent) => (
                 <Space>
                     <Tooltip title="基本信息编辑">
                         <Button 
@@ -159,7 +146,7 @@ const EventManager: React.FC = () => {
                         </Button>
                     </Tooltip>
 
-                    <Popconfirm title="确定删除？" onConfirm={() => handleDelete(record.eventId)}>
+                    <Popconfirm title={`确定删除「${record.name}」？`} onConfirm={() => handleDelete(record.eventId)}>
                         <Button danger size="small" icon={<DeleteOutlined />} />
                     </Popconfirm>
                 </Space>
@@ -178,7 +165,7 @@ const EventManager: React.FC = () => {
                 <Input 
                     placeholder="搜索赛事名称" 
                     prefix={<SearchOutlined />} 
-                    style={{ width: 300 }} 
+                    style={{ maxWidth: 300, width: '100%' }}
                     value={keyword}
                     onChange={e => setKeyword(e.target.value)}
                 />

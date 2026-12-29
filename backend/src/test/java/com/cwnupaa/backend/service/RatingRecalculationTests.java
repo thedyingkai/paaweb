@@ -2,6 +2,8 @@ package com.cwnupaa.backend.service;
 
 import com.cwnupaa.backend.entity.*;
 import com.cwnupaa.backend.mapper.*;
+import com.cwnupaa.backend.vo.BoardVO;
+import com.cwnupaa.backend.vo.RankItemVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -60,6 +62,7 @@ class RatingRecalculationTests {
         assertThat(saved.get(2L).getRatingAll()).isEqualTo(850);
         assertThat(saved.get(2L).getRatingCertificate()).isEqualTo(700);
         assertThat(saved.get(2L).getRatingPractice()).isEqualTo(150);
+        verify(get(RatingCompositionMapper.class,"ratingCompositionMapper"),never()).updateById(any(RatingComposition.class));
         assertThat(snapshots).isEmpty();
         verify(get(TermMapper.class,"termMapper"),never()).insert(any(Term.class));
     }
@@ -134,6 +137,109 @@ class RatingRecalculationTests {
         when(get(CertificateGrantMapper.class,"certificateGrantMapper").selectList(null)).thenReturn(List.of(grant));
         awards(award(date,700));service.refreshAllRatings();
         assertThat(saved.get(2L).getRatingCertificate()).isEqualTo(700);
+    }
+
+    @Test void structuredAwardWinsAcrossDifferentRecognitionLevelsAndCertificateSources() {
+        String name="蓝桥杯 B 组 全国总决赛";
+        var line=CompetitionPoints.award("蓝桥杯",name,date,"national","B组","省部级","二等奖",null,false,null,123);
+        awards(new MemberAwardRatingService.Award(2,date,line,MemberAwardRatingService.key(2,name,date,"省部级","二等奖")));
+        var certificate=new CertificateVerify();
+        certificate.setCertificateVerifyId(4L);certificate.setUserId(2L);certificate.setLevelId(1L);
+        certificate.setStatus("approved");certificate.setEventName("蓝桥杯　Ｂ组全国总决赛");certificate.setTime(date);
+        when(get(CertificateVerifyMapper.class,"certificateVerifyMapper").selectList(any())).thenReturn(List.of(certificate));
+        when(get(CertificateIdentityService.class,"certificateIdentityService").verifiedUser(2L)).thenReturn(user);
+        var type=new CertificateType();
+        type.setCertificateTypeId(10L);type.setTypeId(1L);type.setTime(date);type.setTypeName(name);
+        var grant=new CertificateGrant();
+        grant.setUserId(2L);grant.setCertificateTypeId(10L);grant.setSchoolName("北京电子科技学院");
+        grant.setUserAccount(user.getNumberId());grant.setRealName(user.getRealName());
+        when(get(CertificateTypeMapper.class,"certificateTypeMapper").selectList(null)).thenReturn(List.of(type));
+        when(get(CertificateGrantMapper.class,"certificateGrantMapper").selectList(null)).thenReturn(List.of(grant));
+        terms.add(term(1,date.minusDays(2),date));
+        service.refreshAllRatings();
+        assertThat(saved.get(2L).getRatingAll()).isEqualTo(400);
+        assertThat(saved.get(2L).getCompetitionDetails()).containsExactly(line);
+        assertThat(snapshots.get(1L).getCompetitionDetails()).containsExactly(line);
+        assertThat(service.scoresAt(date.atTime(12,0)).get(2L).getCompetitionDetails()).containsExactly(line);
+    }
+
+    @Test void officialMedalUsesActualResultForDeduplicationInsteadOfTheTemplateGrade() {
+        String name="ICPC 邀请赛（甲站）";
+        var line=CompetitionPoints.award("ICPC",name,date,"invitational",null,"省部级","一等奖","金牌",false,null,123);
+        awards(new MemberAwardRatingService.Award(2,date,line,MemberAwardRatingService.key(2,name,date,"省部级","一等奖")));
+        var type=new CertificateType();
+        type.setCertificateTypeId(10L);type.setTypeId(1L);type.setTime(date);type.setTypeName("ICPC邀请赛(甲站) - 正式赛");
+        var issue=new CertificateIssue();issue.setIssueId(8L);issue.setAwardName("金牌");
+        var grant=new CertificateGrant();grant.setIssueId(8L);
+        grant.setUserId(2L);grant.setCertificateTypeId(10L);grant.setSchoolName("北京电子科技学院");
+        grant.setUserAccount(user.getNumberId());grant.setRealName(user.getRealName());
+        when(get(CertificateIssueMapper.class,"certificateIssueMapper").selectBatchIds(any())).thenReturn(List.of(issue));
+        when(get(CertificateTypeMapper.class,"certificateTypeMapper").selectList(null)).thenReturn(List.of(type));
+        when(get(CertificateGrantMapper.class,"certificateGrantMapper").selectList(null)).thenReturn(List.of(grant));
+        service.refreshAllRatings();
+        assertThat(saved.get(2L).getRatingAll()).isEqualTo(700);
+        assertThat(saved.get(2L).getCompetitionDetails()).containsExactly(line);
+        awards();
+        issue.setAwardName("优胜奖");
+        service.refreshAllRatings();
+        assertThat(saved.get(2L).getRatingAll()).isZero();
+    }
+
+    @Test void verifiedAwardImportUsesTheScheduleIndependentlyOfSchoolReferenceRows() {
+        var db=new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:rating_import;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1","sa",""));
+        db.execute("""
+            CREATE TABLE users(user_id bigint,account_status text,major_id bigint,number_id text,real_name text);
+            CREATE TABLE major(major_id bigint,school_id bigint);
+            CREATE TABLE school(school_id bigint,university_id bigint);
+            CREATE TABLE university(university_id bigint,university_name text);
+            CREATE TABLE besti_honor_link(id bigint,user_id bigint,status text,student_number text,real_name text,school_name text);
+            CREATE TABLE certificate_level(level_type text,rank_type text,base_rating int);
+            CREATE TABLE besti_member_record(id bigint,user_id bigint,title text,result text,start_date date,created_at timestamp,
+              family text,contest_stage text,contest_award text,award_division text,is_starred boolean,
+              award_level text,award_grade text,status text,kind text,history_link_id bigint);
+            INSERT INTO users VALUES(2,'normal',NULL,NULL,NULL),(3,'pending',NULL,NULL,NULL);
+            INSERT INTO besti_member_record VALUES
+              (1,2,'蓝桥杯','省赛一等奖','2025-04-01',NULL,'蓝桥杯','provincial',NULL,'B组',false,'校级','一等奖','verified','award',NULL),
+              (2,2,'天梯赛','全国个人二等奖','2025-04-10',NULL,'天梯赛','national',NULL,'个人奖',false,'国家级','二等奖','verified','award',NULL),
+              (3,2,'ICPC','打星 · 打铁','2025-05-01',NULL,'ICPC','invitational',NULL,NULL,true,'省部级','二等奖','verified','award',NULL),
+              (4,2,'ICPC','银牌','2025-05-01',NULL,'ICPC','invitational','银牌',NULL,false,'省部级','二等奖','pending','award',NULL),
+              (5,3,'ICPC','银牌','2025-05-01',NULL,'ICPC','invitational','银牌',NULL,false,'省部级','二等奖','verified','award',NULL),
+              (6,2,'ICPC','银牌','2025-05-01',NULL,'ICPC','invitational','银牌',NULL,false,'省部级','二等奖','verified','award',99);
+            """);
+        db.execute("ALTER TABLE besti_member_record ADD import_batch_id bigint");
+        db.execute("CREATE TABLE besti_result_identity(batch_id bigint,user_id bigint,real_name text,student_number text)");
+        var imported=new MemberAwardRatingService(db);
+        assertThat(imported.approvedAwards()).extracting(MemberAwardRatingService.Award::points).containsExactly(400,250);
+        db.update("UPDATE besti_member_record SET status='rejected' WHERE id=2");
+        assertThat(imported.approvedAwards()).extracting(MemberAwardRatingService.Award::points).containsExactly(250);
+    }
+
+    @Test void recalculateLongHistoryFromOneSetOfBoardsAndAwardsAndRespectEachCutoff() {
+        for (int i=0;i<12;i++) terms.add(term(i+1,date.minusDays(12-i),date.minusDays(11-i)));
+        var category=new ContestCategory();category.setCategoryId(3L);category.setName("校内");
+        when(get(ContestCategoryMapper.class,"contestCategoryMapper").selectList(null)).thenReturn(List.of(category));
+        var event=new Event();event.setEventId(1L);event.setCategoryId(3L);event.setType("XCPC");
+        event.setIsTeam(1);event.setName("测试排名");event.setActualEndTime(date.minusDays(6).atTime(15,0));
+        when(get(EventMapper.class,"eventMapper").selectList(any())).thenReturn(List.of(event));
+        var external=get(ExternalBoardService.class,"externalBoardService");
+        when(external.ratingBoardId(1L)).thenReturn(9L);when(external.boardEvent(9L)).thenReturn(event);
+        var row=new RankItemVO();row.setMemberIds(List.of(2L,2L));row.setSolved(5);row.setPenalty(20L);
+        var board=new BoardVO();board.setRows(List.of(row));
+        when(external.getBoardDetail(9L,null,"all","all",null)).thenReturn(board);
+        awards(award(date,700));practice(date);
+        service.refreshAllRatings();
+        assertThat(snapshots).hasSize(12);
+        assertThat(snapshots.get(5L).getRatingAll()).isZero();
+        assertThat(snapshots.get(6L).getRatingContest()).isEqualTo(700);
+        assertThat(snapshots.get(11L).getRatingAll()).isEqualTo(700);
+        assertThat(snapshots.get(12L).getRatingAll()).isEqualTo(1550);
+        assertThat(saved.get(2L).getCompetitionDetails()).hasSize(2);
+        verify(external,times(1)).getBoardDetail(9L,null,"all","all",null);
+        verify(get(MemberAwardRatingService.class,"memberAwardRatingService"),times(1)).approvedAwards();
+        assertThat(service.scoresAt(date.minusDays(6).atTime(14,59)).get(2L).getRatingAll()).isZero();
+        assertThat(service.scoresAt(date.minusDays(6).atTime(15,0)).get(2L).getRatingAll()).isEqualTo(700);
+        row.setMedal("打星打铁");
+        assertThat(service.scoresAt(date.minusDays(6).atTime(15,0)).get(2L).getRatingAll()).isZero();
     }
     @Test void practiceQueryDistinguishesPlatformsDeduplicatesProblemsAndBoundsDates() throws Exception {
         var db=new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:rating_practice;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1","sa",""));

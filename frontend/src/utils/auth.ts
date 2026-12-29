@@ -89,7 +89,7 @@ export const logout = async () => {
   clearAuth();
 };
 
-/** 标记"鉴权同步"请求，网关限流时不应把用户从当前页面重定向到 /busy。 */
+/** 会话核对和未读数属于后台请求，不应中断正在浏览的公开页面。 */
 export const AUTH_SYNC_HEADER = 'X-Auth-Sync';
 
 let authRefreshPromise: Promise<StoredUserInfo | null> | null = null;
@@ -108,7 +108,8 @@ export const refreshAuth = (): Promise<StoredUserInfo | null> => {
     withCredentials: true,
     headers: { 'Cache-Control': 'no-cache', [AUTH_SYNC_HEADER]: '1' },
   }).then((response) => {
-    if (response.data?.code !== 200 || !response.data.data) {
+    if (response.data?.code !== 200) return null;
+    if (!response.data.data) {
       // 服务端明确回答"当前没有登录会话"，此时才清理本地缓存。
       clearAuth();
       return null;
@@ -131,6 +132,13 @@ const isAuthSyncRequest = (config?: { headers?: unknown }) => {
     || (headers as Record<string, unknown>)[AUTH_SYNC_HEADER.toLowerCase()] === '1';
 };
 
+function sessionExpired(config?: { headers?: unknown }) {
+  clearAuth();
+  const { pathname, search, hash } = window.location;
+  if (isAuthSyncRequest(config) || pathname.startsWith('/login') || pathname.startsWith('/register')) return;
+  window.location.href = `/login?redirect=${encodeURIComponent(pathname + search + hash)}`;
+}
+
 // Global Axios response interceptor to handle session/cookie expiration (401 Unauthorized)
 if (typeof window !== 'undefined') {
   let redirectingForTraffic = false;
@@ -138,12 +146,7 @@ if (typeof window !== 'undefined') {
   axios.interceptors.response.use(
     (response) => {
       // If the backend returns a custom 401 code within a 200 OK HTTP response
-      if (response.data && response.data.code === 401) {
-        clearAuth();
-        if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
-          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
-        }
-      }
+      if (response.data?.code === 401) sessionExpired(response.config);
       return response;
     },
     (error) => {
@@ -166,12 +169,7 @@ if (typeof window !== 'undefined') {
       }
 
       // If the backend returns HTTP 401 status code
-      if (error.response && error.response.status === 401) {
-        clearAuth();
-        if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
-          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
-        }
-      }
+      if (status === 401) sessionExpired(error.config);
       return Promise.reject(error);
     }
   );

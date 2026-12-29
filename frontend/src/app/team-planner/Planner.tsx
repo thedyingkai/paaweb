@@ -28,6 +28,7 @@ import {
   LockOutlined,
 } from "@ant-design/icons";
 import { readStoredUser } from "@/utils/auth";
+import { eventSignupPeriod, signupWindow } from "@/utils/eventSignup";
 import SiteHeader from "../components/SiteHeader";
 import { teamApi, teamError } from "@/lib/besti";
 import { SeasonLineups, useSeasonArchive } from "./SeasonArchive";
@@ -106,7 +107,7 @@ type Board = {
     upcoming: { season: number; kind: Kind; id: number }[];
   };
   signups: { event_id: number; user_id: number; status: string }[];
-  events: { event_id: number; name: string }[];
+  events: { event_id: number; name: string; signup_start: string; signup_end: string | null; max_signup: number | null }[];
 };
 type Dialog =
   | { type: "team"; team?: Team }
@@ -148,6 +149,28 @@ const regionalStates = ["quota", ...teamStates];
 const ranked = (state: string) =>
   ["signed", "star", "attended"].includes(state);
 const eventUrl = (id: number) => "/contest/signup/" + id;
+
+function WinterSignupAction({ id, event, status, eligible, count }: {
+  id: number;
+  event?: Board["events"][number];
+  status?: string;
+  eligible: boolean;
+  count: number;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!eligible || status || !event) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [eligible, status, event]);
+  const blocked = !event?.signup_start ? "暂未开放报名" : !eligible ? "仅限现役校队成员报名" :
+    signupWindow({ signupStart: event.signup_start, signupEnd: event.signup_end, signupCount: count, maxSignup: event.max_signup }, now);
+  const action = status === "approved" ? "查看我的报名" : status === "pending" ? "查看报名进度" : blocked ? "查看赛事" : "前往报名";
+  return <div className="tp-signup-link">
+    {!status && blocked && <span>{blocked}</span>}
+    <Link href={eventUrl(id)}>{action} →</Link>
+  </div>;
+}
 const imageUrl = (id: string) => "/api/team-space/planner/images/" + id;
 const member = (t: Team, id: number) =>
   [t.captain, t.first_id, t.second_id].includes(id);
@@ -747,6 +770,7 @@ export default function Planner() {
                 {winter &&
                   events.map((id) => {
                     const status = signup(current, id);
+                    const event = b.events.find((e) => e.event_id === id);
                     const source = rounds.find(
                       (r) => r.event_id === id && r.contest_id,
                     );
@@ -754,15 +778,11 @@ export default function Planner() {
                       <div className="tp-event" key={id}>
                         <div>
                           <strong>
-                            {b.events.find((e) => e.event_id === id)?.name ||
-                              "牛客寒假集训营"}
+                            {event?.name || "牛客寒假集训营"}
                           </strong>
-                          <span>
-                            报名截止{" "}
-                            {rounds.find((r) => r.event_id === id)?.deadline ||
-                              "待定"}{" "}
-                            · 北京时间
-                          </span>
+                          {event?.signup_start && <span>
+                            {eventSignupPeriod(event.signup_start, event.signup_end)} · 北京时间
+                          </span>}
                           {source && (
                             <a
                               className="tp-source"
@@ -782,14 +802,8 @@ export default function Planner() {
                             </a>
                           )}
                         </div>
-                        <Link href={eventUrl(id)}>
-                          {status === "approved"
-                            ? "查看我的报名"
-                            : status === "pending"
-                              ? "查看报名进度"
-                              : "前往报名"}{" "}
-                          →
-                        </Link>
+                        <WinterSignupAction id={id} event={event} status={status} eligible={!!eligible}
+                          count={b.signups.filter((s) => s.event_id === id && s.status === "approved").length} />
                       </div>
                     );
                   })}
@@ -1233,9 +1247,13 @@ function Editor({
           disabled={(lead && !team && !b.manager) ||
             (kind === "invite" && !b.manager && !!team?.first_id && !!team?.second_id)}
           onChange={(n) => change(n ?? null)}
-          options={
-            missing && v ? [...available, { value: v, label: old }] : available
-          }
+          options={[
+            ...available.map((option) => ({
+              ...option,
+              disabled: option.disabled || (option.value !== v && [captain, one, two].includes(option.value)),
+            })),
+            ...(missing && v ? [{ value: v, label: old }] : []),
+          ]}
           showSearch={{ optionFilterProp: "label" }}
         />
       </label>

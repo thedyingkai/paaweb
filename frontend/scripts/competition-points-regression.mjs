@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { competitionFamilies, competitionScore, ratingSeries, ratingValue } from "../src/lib/competition-points.ts";
+import { competitionFamilies, competitionScore, ratingSeries, ratingValue, ratingExtras } from "../src/lib/competition-points.ts";
 
 assert.deepEqual(competitionFamilies, ["XCPC", "蓝桥杯", "天梯赛"]);
 assert.deepEqual(ratingSeries, ["总分", "XCPC", "蓝桥杯", "天梯赛", "刷题"]);
@@ -8,6 +8,14 @@ const term = { ratingAll: 2250, ratingPractice: 200, competitionDetails: [
 ] };
 assert.deepEqual(ratingSeries.map(key => ratingValue(term,key)), [2250,700,800,550,200]);
 assert.deepEqual(ratingSeries.map(key => ratingValue({},key)), [0,0,0,0,0]);
+assert.deepEqual(ratingExtras(term), { other: 0, unitemized: 0 });
+const mixed = { ...term, ratingAll: 2800, competitionDetails: [
+  ...term.competitionDetails, { family: "其他", points: 250 }, { family: "其他", points: 300 }
+] };
+assert.deepEqual(ratingSeries.map(key => ratingValue(mixed,key)), [2800,700,800,550,200]);
+assert.deepEqual(ratingExtras(mixed), { other: 550, unitemized: 0 });
+assert.deepEqual(ratingExtras({ ratingAll: 650, ratingPractice: 150 }), { other: 0, unitemized: 500 });
+assert.deepEqual(ratingExtras({}), { other: 0, unitemized: 0 });
 const scores = lines => competitionFamilies.map(family => competitionScore(lines, family));
 assert.deepEqual(scores([]), [0, 0, 0]);
 assert.deepEqual(scores(undefined), [0, 0, 0]);

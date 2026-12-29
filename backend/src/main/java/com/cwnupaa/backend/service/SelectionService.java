@@ -155,14 +155,15 @@ public class SelectionService {
                 FILTER (WHERE r.practice AND p.state='attended' AND p.verified_by IS NOT NULL
                   AND p.image_id IS NOT NULL AND p.trained_at<=? AND p.lineup=? AND p.lineup<>''
                   AND trim(p.practice_name)<>'') AS sessions,
-              count(*) FILTER (WHERE r.practice AND p.state='attended' AND p.verified_by IS NULL) AS pending,
+              count(*) FILTER (WHERE r.practice AND p.state='attended' AND p.verified_by IS NULL
+                AND p.trained_at<=? AND p.lineup=? AND p.lineup<>'') AS pending,
               count(*) FILTER (WHERE NOT r.practice AND p.played AND r.starts<=?::date) AS played,
               count(*) FILTER (WHERE NOT r.practice AND p.played AND p.substitute
                 AND p.lineup=? AND p.lineup<>'' AND coalesce(r.ends,r.starts)<=?::date) AS offsets
             FROM besti_plan_round r JOIN besti_plan_entry p ON p.round_id=r.id WHERE p.team_id=?
               AND (r.practice OR r.kind='regional' OR r.invitational)
             """,(rs,n)->new Training(rs.getInt(1),rs.getInt(2),rs.getInt(3),rs.getInt(4)),
-            cutoff,lineup,cutoff,lineup,cutoff,teamId);
+            cutoff,lineup,cutoff,lineup,cutoff,lineup,cutoff,teamId);
     }
 
     public record Batch(long id,String label,LocalDateTime cutoff,LocalDateTime reviewEnd,boolean frozen) {}

@@ -1,361 +1,151 @@
 "use client";
-/* eslint-disable react-hooks/set-state-in-effect */
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Card, List, Typography, Spin, Empty, Tag, Space, Tabs, Avatar, Input, Button } from 'antd';
-import {
-  TrophyOutlined,
-  FileTextOutlined,
-  ReadOutlined,
-  UserOutlined,
-  FormOutlined,
-  BarChartOutlined,
-  ArrowRightOutlined,
-  SearchOutlined
-} from '@ant-design/icons';
+import { Alert, Avatar, Button, Empty, Input, Skeleton, Tag } from 'antd';
+import { ArrowRightOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons';
 import axios from 'axios';
+import { eventInstant, type EventItem } from '@/lib/competitions';
+import { eventPhase } from '@/utils/eventSignup';
+import { noticeCategory } from '@/lib/notice-category';
 import { userDisplayName, type UserSearchResult } from '@/types/user';
 import SiteHeader from '../components/SiteHeader';
+import styles from './page.module.css';
 
-const { Title, Text } = Typography;
-
-interface SearchNoticeItem {
-  infoId: number;
-  type?: 'notice' | 'news' | 'publicity' | string;
-  title: string;
-  createTime: string;
-}
-
-interface SearchContestCategoryItem {
-  categoryId: number;
+interface BoardResult {
+  boardId: number;
   name: string;
-  description?: string;
-}
-
-interface SearchEventItem {
-  boardId?: number;
-  actualStartTime?: string;
-  actualEndTime?: string;
-  eventId: number;
-  name: string;
-  status: number;
-  type: string;
-  signupStart: string;
-  signupEnd: string;
-  signupMode?: string;
   eventStart: string;
   eventEnd: string;
+  actualStartTime?: string;
+  actualEndTime?: string;
 }
 
-interface SearchTrainingItem {
-  trainId: number;
-  name: string;
+interface SearchResults {
+  notices: { infoId: number; type: string; title: string; createTime: string }[];
+  contestIntros: { categoryId: number; name: string }[];
+  contestSignups: EventItem[];
+  contestBoards: BoardResult[];
+  trainings: { trainId: number; name: string }[];
+  users: UserSearchResult[];
 }
 
-type SearchUserItem = UserSearchResult;
-
-interface GlobalSearchResult {
-  notices: SearchNoticeItem[];
-  contestIntros: SearchContestCategoryItem[];
-  contestSignups: SearchEventItem[];
-  contestBoards: SearchEventItem[];
-  trainings: SearchTrainingItem[];
-  users: SearchUserItem[];
+function Highlight({ text, keyword }: { text: string; keyword: string }) {
+  const literal = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return (text || '').split(new RegExp(`(${literal})`, 'gi')).map((part, i) =>
+    i % 2 ? <mark key={i}>{part}</mark> : part);
 }
 
-const searchGlobal = async (keyword: string): Promise<GlobalSearchResult> => {
-  const response = await axios.get('/api/common/search', {
-    params: { keyword }
-  });
-  return response.data.data;
-};
-
-const SearchPageContent = () => {
-  const searchParams = useSearchParams();
-  const keyword = searchParams.get('keyword') || '';
-  const router = useRouter();
-
-  const [loading, setLoading] = useState(false);
-  const [data, setData] = useState<GlobalSearchResult | null>(null);
-  const [inputKeyword, setInputKeyword] = useState(keyword);
-
-  const fetchData = async (val: string) => {
-    setLoading(true);
-    try {
-      const res = await searchGlobal(val);
-      setData(res);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
-    }
-  };
+function Results({ keyword }: { keyword: string }) {
+  const [result, setResult] = useState<{ data: SearchResults; now: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    document.title = "全站搜索";
-    if (keyword) {
-      fetchData(keyword);
-    } else {
-      setData(null);
-    }
+    const controller = new AbortController();
+    axios.get<{ code: number; data?: SearchResults }>('/api/common/search', {
+      params: { keyword }, signal: controller.signal, timeout: 15000,
+    }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      if (data.code !== 200 || !data.data) throw new Error('Invalid search response');
+      setResult({ data: data.data, now: Date.now() });
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [keyword, retry]);
+
+  if (failed) return <Alert type="warning" showIcon title="搜索失败"
+    action={<Button onClick={() => { setFailed(false); setRetry(n => n + 1); }}>重新搜索</Button>} />;
+  if (!result) return <Skeleton active paragraph={{ rows: 5 }} />;
+
+  const { data, now } = result;
+  const row = (href: string, title: string, meta?: ReactNode, avatar?: ReactNode) => (
+    <li key={href}>
+      <Link href={href} className={styles.row}>
+        {avatar}
+        <strong><Highlight text={title} keyword={keyword} /></strong>
+        {meta && <span className={styles.meta}>{meta}</span>}
+        <ArrowRightOutlined className={styles.arrow} />
+      </Link>
+    </li>
+  );
+
+  const groups = [
+    { title: '赛事介绍', rows: data.contestIntros?.map(item =>
+      row(`/contest/intro/${item.categoryId}`, item.name)) },
+    { title: '赛事', rows: data.contestSignups?.map(item => {
+      const status = eventPhase(item, now);
+      return row(`/contest/signup/${item.eventId}`, item.name,
+        <Tag color={status.color}>{status.text}</Tag>);
+    }) },
+    { title: '比赛外榜', rows: data.contestBoards?.map(item => {
+      const start = eventInstant(item.actualStartTime || item.eventStart);
+      const end = eventInstant(item.actualEndTime || item.eventEnd);
+      const text = now < start ? '即将开始' : now >= end ? '已结束' : '进行中';
+      return row(`/contest/board/${item.boardId}`, item.name, text);
+    }) },
+    { title: '校队公告', rows: data.notices?.map(item => {
+      const category = noticeCategory(item.type);
+      return row(`/${category.type}/${item.infoId}`, item.title,
+        <><Tag color={category.color}>{category.label}</Tag>{item.createTime?.slice(0, 10)}</>);
+    }) },
+    { title: '培训', rows: data.trainings?.map(item => row(`/training/${item.trainId}`, item.name)) },
+    { title: '用户', rows: data.users?.map(item =>
+      row(`/profile/${item.userId}`, userDisplayName(item), `#${item.userId}`,
+        <Avatar src={item.avatarUrl} icon={<UserOutlined />} />)) },
+  ].filter(group => group.rows?.length);
+
+  if (!groups.length) return <Empty description="没有匹配的结果" />;
+  return groups.map(({ title, rows }) => (
+    <section className={styles.group} key={title}>
+      <h2>{title}</h2>
+      <ul>{rows}</ul>
+    </section>
+  ));
+}
+
+function SearchContent() {
+  const keyword = useSearchParams().get('keyword')?.trim() || '';
+  const router = useRouter();
+
+  useEffect(() => {
+    document.title = keyword ? `${keyword} · 全站搜索 · BESTI ACM` : '全站搜索 · BESTI ACM';
   }, [keyword]);
 
-  const handleSearchSubmit = () => {
-    const nextKeyword = inputKeyword.trim();
-    if (nextKeyword) {
-      router.push(`/search?keyword=${encodeURIComponent(nextKeyword)}`);
-    }
-  };
-
-  const getNoticeRoute = (item: SearchNoticeItem) => {
-    if (item.type === 'news') return `/news/${item.infoId}`;
-    if (item.type === 'publicity') return `/publicity/${item.infoId}`;
-    return `/notice/${item.infoId}`;
-  };
-
-  const highlightKeyword = (text: string) => {
-    if (!keyword || !text) return text;
-    try {
-      const parts = text.split(new RegExp(`(${keyword})`, 'gi'));
-      return (
-        <span>
-          {parts.map((part, i) =>
-            part.toLowerCase() === keyword.toLowerCase() ? (
-              <span key={i} style={{ color: '#1890ff', fontWeight: 'bold' }}>{part}</span>
-            ) : (
-              part
-            )
-          )}
-        </span>
-      );
-    } catch {
-      return text;
-    }
-  };
-
-  const renderContestIntroItem = (item: SearchContestCategoryItem) => (
-    <List.Item onClick={() => router.push(`/contest/intro/${item.categoryId}`)} style={{ cursor: 'pointer' }}>
-      <List.Item.Meta
-        avatar={<Avatar style={{ backgroundColor: '#1890ff' }} icon={<TrophyOutlined />} />}
-        title={highlightKeyword(item.name)}
-        description={<Text type="secondary" style={{ fontSize: 12 }}>查看赛事详情</Text>}
-      />
-      <ArrowRightOutlined style={{ color: '#ccc' }} />
-    </List.Item>
+  return (
+    <div className={styles.page}>
+      <h1>全站搜索</h1>
+      <form role="search" onSubmit={event => {
+        event.preventDefault();
+        const query = String(new FormData(event.currentTarget).get('keyword') || '').trim();
+        router.push(query ? `/search?keyword=${encodeURIComponent(query)}` : '/search');
+      }}>
+        <Input key={keyword} name="keyword" size="large" defaultValue={keyword} allowClear
+          autoFocus={!keyword} aria-label="搜索关键词" placeholder="搜索公告、赛事、培训或用户"
+          onClear={() => { if (keyword) router.push('/search'); }} />
+        <Button type="primary" htmlType="submit" size="large" icon={<SearchOutlined />}>搜索</Button>
+      </form>
+      {keyword && (
+        <div aria-live="polite">
+          <p className={styles.summary}>“{keyword}”的搜索结果</p>
+          <Results key={keyword} keyword={keyword} />
+        </div>
+      )}
+    </div>
   );
+}
 
-  const getStatusTag = (item: SearchEventItem, type: 'signup' | 'board') => {
-    const now = new Date().getTime();
-
-    if (type === 'signup' && item.signupMode === 'roster') return <Tag color="blue">固定名单参赛</Tag>;
-    if (type === 'signup') {
-      const start = item.signupStart ? new Date(item.signupStart).getTime() : 0;
-      const end = item.signupEnd ? new Date(item.signupEnd).getTime() : Infinity;
-
-      if (now < start) {
-        return <Tag color="orange">报名未开始</Tag>;
-      } else if (now >= end) {
-        return <Tag color="default">报名已截止</Tag>;
-      } else {
-        return <Tag color="green">报名进行中</Tag>;
-      }
-    } else {
-      const startTime = item.actualStartTime || item.eventStart;
-      const start = startTime ? new Date(startTime).getTime() : 0;
-      const endTime = item.actualEndTime || item.eventEnd;
-      const end = endTime ? new Date(endTime).getTime() : 0;
-
-      if (now < start) {
-        return <Tag color="orange">比赛未开始</Tag>;
-      } else if (now >= end) {
-        return <Tag color="blue">比赛已结束</Tag>;
-      } else {
-        return <Tag color="processing" icon={<Spin size="small" />}> 比赛进行中</Tag>;
-      }
-    }
-  };
-
-  const renderEventItem = (item: SearchEventItem, type: 'signup' | 'board') => {
-    let url = '';
-    let icon = null;
-    let label = '';
-
-    if (type === 'signup') {
-      url = `/contest/signup/${item.eventId}`;
-      icon = <FormOutlined />;
-      label = '前往报名';
-    } else if (type === 'board') {
-      url = `/contest/board/${item.boardId}`;
-      icon = <BarChartOutlined />;
-      label = '查看外榜';
-    }
-
-    return (
-      <List.Item onClick={() => router.push(url)} style={{ cursor: 'pointer' }}>
-        <List.Item.Meta
-          avatar={<Avatar style={{ backgroundColor: '#1890ff' }} icon={icon} />}
-          title={highlightKeyword(item.name)}
-          description={
-            <Space size="small">
-              {getStatusTag(item, type)}
-              <Text type="secondary" style={{ fontSize: 12 }}>{label}</Text>
-            </Space>
-          }
-        />
-        <ArrowRightOutlined style={{ color: '#ccc' }} />
-      </List.Item>
-    );
-  };
-
-  const renderNoticeItem = (item: SearchNoticeItem) => (
-    <List.Item onClick={() => router.push(getNoticeRoute(item))} style={{ cursor: 'pointer' }}>
-      <List.Item.Meta
-        avatar={<FileTextOutlined style={{ fontSize: 24, color: '#1890ff' }} />}
-        title={highlightKeyword(item.title)}
-        description={item.createTime}
-      />
-    </List.Item>
-  );
-
-  const renderTrainingItem = (item: SearchTrainingItem) => (
-    <List.Item onClick={() => router.push(`/training/${item.trainId}`)} style={{ cursor: 'pointer' }}>
-      <List.Item.Meta
-        avatar={<ReadOutlined style={{ fontSize: 24, color: '#52c41a' }} />}
-        title={highlightKeyword(item.name)}
-      />
-    </List.Item>
-  );
-
-  const renderUserItem = (item: SearchUserItem) => (
-    <List.Item onClick={() => router.push(`/profile/${item.userId}`)} style={{ cursor: 'pointer' }}>
-      <List.Item.Meta
-        avatar={
-          <Avatar
-            size={48}
-            icon={<UserOutlined />}
-            style={{ backgroundColor: '#faad14' }}
-            src={item.avatarUrl}
-          />
-        }
-        title={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontWeight: 'bold', fontSize: '16px' }}>{highlightKeyword(userDisplayName(item))}</span>
-            <Text type="secondary" style={{ fontSize: '13px' }}>#{item.userId}</Text>
-          </div>
-        }
-        description={
-          <div style={{ marginTop: 4 }}>
-            <div style={{ color: '#333', fontWeight: 500, marginBottom: 2 }}>
-              {item.realName ? highlightKeyword(item.realName) : '查看个人主页'}
-            </div>
-          </div>
-        }
-      />
-    </List.Item>
-  );
-
-  const hasResults = data && (
-    (data.contestIntros && data.contestIntros.length > 0) ||
-    (data.contestSignups && data.contestSignups.length > 0) ||
-    (data.contestBoards && data.contestBoards.length > 0) ||
-    (data.notices && data.notices.length > 0) ||
-    (data.trainings && data.trainings.length > 0) ||
-    (data.users && data.users.length > 0)
-  );
-
-  const items = [
-    {
-      key: 'all',
-      label: '全部结果',
-      children: (
-        <Space direction="vertical" style={{ width: '100%' }} size="large">
-          {data?.contestIntros && data.contestIntros.length > 0 && (
-            <Card className="replica-blue-card" title={<><TrophyOutlined /> 赛事库</>} size="small">
-              <List dataSource={data.contestIntros} renderItem={renderContestIntroItem} />
-            </Card>
-          )}
-
-          {data?.contestSignups && data.contestSignups.length > 0 && (
-            <Card className="replica-blue-card" title={<><FormOutlined /> 比赛报名</>} size="small">
-              <List dataSource={data.contestSignups} renderItem={(item) => renderEventItem(item, 'signup')} />
-            </Card>
-          )}
-
-          {data?.contestBoards && data.contestBoards.length > 0 && (
-            <Card className="replica-blue-card" title={<><BarChartOutlined /> 比赛外榜</>} size="small">
-              <List dataSource={data.contestBoards} renderItem={(item) => renderEventItem(item, 'board')} />
-            </Card>
-          )}
-
-          {data?.notices && data.notices.length > 0 && (
-            <Card className="replica-blue-card" title={<><FileTextOutlined /> 通知公告</>} size="small">
-              <List dataSource={data.notices} renderItem={renderNoticeItem} />
-            </Card>
-          )}
-
-          {data?.trainings && data.trainings.length > 0 && (
-            <Card className="replica-blue-card" title={<><ReadOutlined /> 日常培训</>} size="small">
-              <List dataSource={data.trainings} renderItem={renderTrainingItem} />
-            </Card>
-          )}
-
-          {data?.users && data.users.length > 0 && (
-            <Card className="replica-blue-card" title={<><UserOutlined /> 用户</>} size="small">
-              <List dataSource={data.users} renderItem={renderUserItem} />
-            </Card>
-          )}
-
-          {!loading && !hasResults && (
-            <Empty description="暂无相关搜索结果" />
-          )}
-        </Space>
-      ),
-    }
-  ];
-
+export default function SearchPage() {
   return (
     <>
       <SiteHeader />
-      <main className="search-fullscreen-shell">
-        <section className="search-fullscreen-panel">
-          <Title className="search-fullscreen-title">全站搜索</Title>
-          <div className="search-fullscreen-bar">
-            <Input
-              size="large"
-              prefix={<SearchOutlined style={{ color: '#8aa6ba' }} />}
-              allowClear
-              autoFocus
-              placeholder="搜索全站..."
-              value={inputKeyword}
-              onChange={(event) => setInputKeyword(event.target.value)}
-              onPressEnter={handleSearchSubmit}
-            />
-            <Button type="primary" size="large" icon={<SearchOutlined />} onClick={handleSearchSubmit}>
-              搜索
-            </Button>
-          </div>
-        </section>
-        <div className="replica-page-panel" style={{ maxWidth: 1000, margin: '20px auto', padding: '0 20px' }}>
-          <div style={{ marginBottom: 24 }}>
-            <Title level={3}>搜索结果: &quot;{keyword}&quot;</Title>
-          </div>
-
-          {loading ? (
-            <div style={{ textAlign: 'center', padding: 50 }}><Spin size="large" /></div>
-          ) : (
-            <Tabs defaultActiveKey="all" items={items} />
-          )}
-        </div>
+      <main className="content-page-shell">
+        <Suspense fallback={<Skeleton active />}>
+          <SearchContent />
+        </Suspense>
       </main>
     </>
   );
-};
-
-const SearchPage = () => (
-  <Suspense fallback={null}>
-    <SearchPageContent />
-  </Suspense>
-);
-
-export default SearchPage;
+}

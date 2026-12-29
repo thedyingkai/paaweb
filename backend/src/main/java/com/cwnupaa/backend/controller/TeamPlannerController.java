@@ -181,7 +181,9 @@ public class TeamPlannerController {
               AND e.signup_mode='squad' AND e.type='NOWCODER' AND e.is_team=0
             """,season);
         var events=db.queryForList("""
-            SELECT event_id,name FROM event WHERE signup_mode='squad' AND type='NOWCODER' AND is_team=0
+            SELECT event_id,name,to_char(signup_start,'YYYY-MM-DD HH24:MI:SS') AS signup_start,
+                   to_char(signup_end,'YYYY-MM-DD HH24:MI:SS') AS signup_end,max_signup
+            FROM event WHERE signup_mode='squad' AND type='NOWCODER' AND is_team=0
             AND status=1 AND EXTRACT(YEAR FROM event_start)=? ORDER BY event_start DESC
             """,season);
         var roster=db.queryForList("""

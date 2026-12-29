@@ -35,7 +35,8 @@ class ArchivedResultControllerTests {
                     CREATE TEMP TABLE besti_member_record(id bigserial, user_id bigint, family text, title text,
                       start_date date DEFAULT '2026-04-12', contest_stage text, award_division text DEFAULT 'B组',
                       award_level text DEFAULT '校级', award_grade text DEFAULT '一等奖', status text DEFAULT 'verified',
-                      kind text DEFAULT 'award',history_link_id bigint,is_starred boolean DEFAULT false,contest_award text);
+                      kind text DEFAULT 'award',history_link_id bigint,is_starred boolean DEFAULT false,contest_award text,import_batch_id bigint);
+                    CREATE TEMP TABLE besti_result_identity(batch_id bigint,user_id bigint,real_name text,student_number text);
                     CREATE TEMP TABLE sys_intro(category text,content text);
                     CREATE TEMP TABLE besti_honor_link (id bigint, user_id bigint,honor_uid text,member_index int,real_name text,
                       student_number text, school_name text,status text);

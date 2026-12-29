@@ -19,8 +19,8 @@ const source = (r: RecordItem) => r.source_url && <a href={r.source_url} target=
 
 export default function MemberRecordSummary(props: Props) {
   return props.variant === 'experience'
-    ? <ExperienceSummary {...props} />
-    : <PersonalHonorWall userId={props.userId} isOwnProfile={props.isOwnProfile || false} />;
+    ? <ExperienceSummary key={props.userId} {...props} />
+    : <PersonalHonorWall key={props.userId} userId={props.userId} isOwnProfile={props.isOwnProfile || false} />;
 }
 
 function ExperienceSummary({ userId, isOwnProfile = false }: Props) {
@@ -31,11 +31,10 @@ function ExperienceSummary({ userId, isOwnProfile = false }: Props) {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError(''); setItems([]); setPositions([]);
     request.get<{ code: number; data: { items: RecordItem[]; positions?: RecordItem[] } }>('/team-space/public-records', {
       params: { userId, section: 'experience' }, signal: controller.signal, timeout: 15000,
     }).then(({data}) => {
-      if (data.code !== 200 || !Array.isArray(data.data?.items)) throw new Error('个人记录加载失败，请重试');
+      if (data.code !== 200 || !Array.isArray(data.data?.items) || !Array.isArray(data.data.positions ?? [])) throw new Error('个人记录加载失败，请重试');
       if (!controller.signal.aborted) { setItems(data.data.items); setPositions(data.data.positions || []); }
     }).catch(e => { if (!controller.signal.aborted) setError(teamError(e)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -54,7 +53,9 @@ function ExperienceSummary({ userId, isOwnProfile = false }: Props) {
       <Typography.Text strong>职务与办赛经历</Typography.Text>
       {isOwnProfile && <Link href="/team-space">维护我的档案</Link>}
     </div>
-    {error && <Alert type="warning" showIcon title={error} action={<Button size="small" onClick={() => setRetry(value => value + 1)}>重试个人记录</Button>} style={{ marginBottom: 16 }} />}
+    {error && <Alert type="warning" showIcon title={error} action={<Button size="small" onClick={() => {
+      setLoading(true); setError(''); setRetry(value => value + 1);
+    }}>重试个人记录</Button>} style={{ marginBottom: 16 }} />}
     <Skeleton loading={loading} active paragraph={{ rows: 4 }}>
       <List dataSource={experiences} rowKey={group => group.key}
         locale={{ emptyText: error ? <span /> : <Empty description="暂无已核验的职务或办赛经历" /> }}

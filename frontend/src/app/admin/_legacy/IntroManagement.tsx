@@ -1,33 +1,66 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Card, Radio, Button, message, Modal, Select, Spin, Avatar, Input, Upload, List, Typography, Tooltip, Switch, Form, Table, Tag, Popconfirm, InputNumber, Space, Alert } from 'antd';
+import { Card, Radio, Button, message, Modal, Select, Spin, Avatar, Input, Upload, Pagination, Typography, Image, Switch, Form, Table, Tag, Popconfirm, InputNumber, Space, Alert } from 'antd';
 import type { UploadProps } from 'antd'; 
 
 import { MdEditor, type ExposeParam } from '@/app/components/content/SecureMarkdownEditor';
 import { SaveOutlined, UserAddOutlined, PlusOutlined, DeleteOutlined, UploadOutlined, PictureOutlined, EditOutlined, ArrowUpOutlined, ArrowDownOutlined, DownloadOutlined } from '@ant-design/icons';
 import axios from 'axios';
-import { userCardHtml, userSearchLabel } from '@/types/user';
+import { userCardHtml, userSearchLabel, type UserSearchResult } from '@/types/user';
 import ImportPreview, { ImportPreviewData } from './components/ImportPreview';
 import { downloadExcelTemplate, readExcelRows, rowsToTsv } from '@/utils/excelImport';
 import { describeRequestError } from '@/utils/errorMessage';
 import { uploadedPhoto, type PhotoFields } from '@/lib/site-photos';
 import { memberRoles, memberRoleKey, currentAcademicTerm, academicTermDates, positionStatusLabels } from '@/lib/besti-members';
 
+import type { MemberAppointment } from '@/lib/member-cards';
+import styles from './IntroManagement.module.css';
+
 const MEMBER_IMPORT_HEADERS = ['组织', '职务', '姓名', '学校', '学号', '任职开始', '任职结束'];
 
 const { Text } = Typography;
 
-const debounce = <F extends (...args: any[]) => void>(func: F, wait: number) => {
-    let timeout: ReturnType<typeof setTimeout> | null = null;
-    return (...args: Parameters<F>) => {
-        if (timeout) clearTimeout(timeout);
-        timeout = setTimeout(() => func(...args), wait);
-    };
+type Member = MemberAppointment & {
+    memberId: number;
+    term: string;
+    sortOrder: number;
+    positionStatus: string;
+    avatarFileId?: number;
 };
+
+const PAGE_SIZE = 10;
+const isCompetition = (item: ImageItem) => item.family === 'ICPC' || item.family === 'CCPC';
+
+function readImages(raw: string, honors: boolean) {
+    const items: ImageItem[] = JSON.parse(raw.trim() || '[]');
+    if (!Array.isArray(items) || items.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
+        throw new Error('invalid images');
+    }
+    // Older manually uploaded carousel entries did not require an ID.
+    if (!honors) items.forEach((item, index) => {
+        item.uid = String(item.uid ?? '').trim() || `slide-${index}`;
+    });
+    if (items.some(item => typeof item.uid !== 'string' || !item.uid.trim()
+        || (item.members != null && !Array.isArray(item.members)))
+        || new Set(items.map(item => item.uid.trim())).size !== items.length) throw new Error('invalid images');
+    return items;
+}
+
+function photoResults(items: ImageItem[], search: string) {
+    const query = search.trim().toLocaleLowerCase();
+    if (!query) return items;
+    return items.filter(item => [item.title, item.event, item.date, item.team, ...(item.members || [])]
+        .some(value => String(value ?? '').toLocaleLowerCase().includes(query)));
+}
 
 interface ImageItem extends PhotoFields {
     uid: string;
+    date?: string;
+    event?: string;
+    family?: string;
+    team?: string;
+    members?: string[];
     imageUrl: string;
     medalUrl?: string;
     linkUrl?: string;
@@ -57,15 +90,25 @@ const categoryTitles: Record<IntroCategory, string> = {
 const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initialCategory = 'showcase_bg' }) => {
     const category = initialCategory;
     const [content, setContent] = useState('');
-    const [imageItems, setImageItems] = useState<ImageItem[]>([]); 
-    const [systemConfig, setSystemConfig] = useState({ allow_register: true }); 
+    const [imageItems, setImageItems] = useState<ImageItem[]>([]);
+    const [systemConfig, setSystemConfig] = useState({ allow_register: true });
     const [loading, setLoading] = useState(false);
-    
+    const [loaded, setLoaded] = useState(false);
+    const [reload, setReload] = useState(0);
+    const [loadError, setLoadError] = useState('');
+    const [conflict, setConflict] = useState('');
+    const [revision, setRevision] = useState('');
+    const [uploading, setUploading] = useState<string[]>([]);
+    const [photoPage, setPhotoPage] = useState(1);
+    const [photoSearch, setPhotoSearch] = useState('');
+    const visiblePhotos = photoResults(imageItems, photoSearch);
+    const currentPage = Math.min(photoPage, Math.max(1, Math.ceil(visiblePhotos.length / PAGE_SIZE)));
+    const currentYear = Number(currentAcademicTerm().slice(0, 4));
+
     const editorRef = useRef<ExposeParam>(null);
     const [isUserModalOpen, setIsUserModalOpen] = useState(false);
     const [fetching, setFetching] = useState(false);
-    const [userOptions, setUserOptions] = useState<any[]>([]);
-    const user = typeof window === 'undefined' ? {} : JSON.parse(localStorage.getItem('user_info') || '{}');
+    const [userOptions, setUserOptions] = useState<UserSearchResult[]>([]);
     const isListMode = ['honors', 'showcase_bg'].includes(category);
     const isConfigMode = category === 'system_config'; 
     
@@ -73,10 +116,10 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
     const isMemberMode = category === 'association_member';
     const [memberTerms, setMemberTerms] = useState<string[]>([]);
     const [selectedMemberTerm, setSelectedMemberTerm] = useState<string>(currentAcademicTerm());
-    const [memberList, setMemberList] = useState<any[]>([]);
+    const [memberList, setMemberList] = useState<Member[]>([]);
     const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('all');
     const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
-    const [editingMember, setEditingMember] = useState<any>(null);
+    const [editingMember, setEditingMember] = useState<Member | null>(null);
     const [memberForm] = Form.useForm();
     const [isCustomTerm, setIsCustomTerm] = useState(false);
     const [tenureFilter, setTenureFilter] = useState('all');
@@ -89,124 +132,130 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
     const [batchImportRows, setBatchImportRows] = useState<string[][]>([]);
     const [batchImportPreview, setBatchImportPreview] = useState<ImportPreviewData | null>(null);
 
-    const fetchMemberTermsAndList = useCallback(async (targetTerm?: string) => {
+    const loadSequence = useRef(0);
+    const fetchMemberTermsAndList = useCallback(async (targetTerm?: string, signal?: AbortSignal) => {
+        const sequence = ++loadSequence.current;
         setLoading(true);
         try {
-            const termsRes = await axios.get('/api/association-member/terms');
-            let term = targetTerm || selectedMemberTerm;
-            if (termsRes.data.code === 200 && termsRes.data.data.length > 0) {
-                const termsList = termsRes.data.data;
-                termsList.sort((a: string, b: string) => b.localeCompare(a));
-                setMemberTerms(termsList);
-                if (!targetTerm && !termsList.includes(selectedMemberTerm)) {
-                    term = termsList[0];
-                    setSelectedMemberTerm(term);
-                }
-            } else {
-                setMemberTerms([currentAcademicTerm()]);
-                term = currentAcademicTerm();
-                setSelectedMemberTerm(term);
-            }
-
-            const listRes = await axios.get(`/api/association-member/list?term=${encodeURIComponent(term)}`);
+            const termsRes = await axios.get('/api/association-member/terms', { signal });
+            if (signal?.aborted || loadSequence.current !== sequence) return;
+            const terms: string[] = termsRes.data.code === 200 && termsRes.data.data?.length
+                ? termsRes.data.data.slice().sort((a: string, b: string) => b.localeCompare(a)) : [currentAcademicTerm()];
+            const term = targetTerm ?? (terms.includes(currentAcademicTerm()) ? currentAcademicTerm() : terms[0]);
+            setMemberTerms(terms);
+            const listRes = await axios.get('/api/association-member/list', { params: { term }, signal });
+            if (signal?.aborted || loadSequence.current !== sequence) return;
             if (listRes.data.code === 200) {
                 setMemberList(listRes.data.data || []);
-            }
-        } catch (e) {
-            message.error('加载成员列表失败');
+                setSelectedMemberTerm(term);
+            } else message.error(listRes.data.msg || '加载成员列表失败');
+        } catch (error) {
+            if (!signal?.aborted && loadSequence.current === sequence) message.error(describeRequestError(error, '加载成员列表失败'));
         } finally {
-            setLoading(false);
+            if (!signal?.aborted && loadSequence.current === sequence) setLoading(false);
         }
-    }, [selectedMemberTerm]);
+    }, []);
 
     useEffect(() => {
-        setContent('');
-        setImageItems([]);
-        setSystemConfig({ allow_register: true });
-        
-        if (isMemberMode) {
-            fetchMemberTermsAndList();
-        } else {
-            axios.get(`/api/intro/${category}`).then(res => {
-                if (res.data.code === 200 && res.data.data) {
-                    const rawContent = res.data.data.content || '';
-                    
-                    if (isListMode) {
-                        try {
-                            const parsed = JSON.parse(rawContent);
-                            if (Array.isArray(parsed)) setImageItems(parsed);
-                        } catch (e) { setImageItems([]); }
-                        } else if (isConfigMode) {
-                        try {
-                            const parsed = JSON.parse(rawContent);
-                            if (parsed && typeof parsed === 'object') setSystemConfig(parsed);
-                        } catch (e) { setSystemConfig({ allow_register: true }); }
-                    } else {
-                        setContent(rawContent);
-                    }
-                } else if (isConfigMode) {
-                    setSystemConfig({ allow_register: true });
-                }
-            });
-        }
-    }, [category, isListMode, isConfigMode, isMemberMode, fetchMemberTermsAndList]);
-
-    const debounceSearch = useCallback(
-        debounce(async (value: string) => {
-            if (!value) return;
-            setFetching(true);
+        const controller = new AbortController();
+        const { signal } = controller;
+        async function load() {
+            if (isMemberMode) return fetchMemberTermsAndList(undefined, signal);
+            setLoaded(false);
+            setLoadError('');
             try {
-                const res = await axios.get(`/api/user/search?keyword=${value}`);
-                if (res.data.code === 200) {
-                    setUserOptions(res.data.data);
+                const { data } = await axios.get(`/api/intro/${category}`, { signal });
+                if (signal.aborted) return;
+                if (data.code !== 200) {
+                    setLoadError(data.msg || '加载失败');
+                    return;
                 }
-            } finally {
-                setFetching(false);
+                const raw = data.data?.content ?? '';
+                if (isListMode) {
+                    if (category === 'honors' && !data.data?.revision) throw new Error('missing revision');
+                    setImageItems(readImages(raw, category === 'honors'));
+                    setRevision(data.data?.revision || '');
+                    setPhotoPage(1);
+                    setPhotoSearch('');
+                } else if (isConfigMode) {
+                    const config = raw.trim() ? JSON.parse(raw) : {};
+                    setSystemConfig({ allow_register: true, ...config });
+                } else {
+                    setContent(raw);
+                }
+                setConflict('');
+                setLoaded(true);
+            } catch (error) {
+                if (!signal.aborted) setLoadError(describeRequestError(error, '原始内容无法读取。为避免覆盖，已暂停发布。'));
             }
-        }, 500),
-        []
-    );
+        }
+        void load();
+        return () => controller.abort();
+    }, [category, isListMode, isConfigMode, isMemberMode, fetchMemberTermsAndList, reload]);
+
+    const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const searchRequest = useRef<AbortController | undefined>(undefined);
+    const cancelSearch = useCallback(() => {
+        clearTimeout(searchTimer.current);
+        searchRequest.current?.abort();
+    }, []);
+    const debounceSearch = (keyword: string) => {
+        cancelSearch();
+        setUserOptions([]);
+        setFetching(Boolean(keyword));
+        if (!keyword) return;
+        searchRequest.current = new AbortController();
+        const { signal } = searchRequest.current;
+        searchTimer.current = setTimeout(async () => {
+            try {
+                const res = await axios.get('/api/user/search', { params: { keyword }, signal });
+                if (!signal.aborted && res.data.code === 200) setUserOptions(res.data.data || []);
+            } catch (error) {
+                if (!signal.aborted) message.error(describeRequestError(error, '搜索失败'));
+            } finally {
+                if (!signal.aborted) setFetching(false);
+            }
+        }, 400);
+    };
+    useEffect(() => cancelSearch, [cancelSearch]);
 
     const handleSave = async () => {
+        if (!loaded || conflict || uploading.length || loading) return;
         setLoading(true);
-        let finalContent = content;
-        if (isListMode) {
-            finalContent = JSON.stringify(imageItems);
-        } else if (isConfigMode) {
-            finalContent = JSON.stringify(systemConfig);
-        }
-
+        const finalContent = isListMode ? JSON.stringify(imageItems) : isConfigMode ? JSON.stringify(systemConfig) : content;
         try {
-            const res = await axios.post('/api/intro/update', {
+            const { data } = await axios.post('/api/intro/update', {
                 category,
                 content: finalContent,
-                operatorId: user.userId
+                ...(category === 'honors' && { revision }),
             });
-            if (res.data.code === 200) message.success('保存成功');
-            else message.error(res.data.msg || '保存失败');
-        } catch (e) {
-            message.error('请求异常');
+            if (data.code === 200) {
+                if (category === 'honors') setRevision(data.data);
+                message.success('保存成功');
+            } else message.error(data.msg || '保存失败');
+        } catch (error) {
+            const reason = describeRequestError(error, '保存失败');
+            if (axios.isAxiosError(error) && error.response?.status === 409) setConflict(reason);
+            else message.error(reason);
         } finally {
             setLoading(false);
         }
     };
 
     const addImageItem = () => {
-        setImageItems([...imageItems, { uid: Date.now().toString(), imageUrl: '', linkUrl: '', title: '', academicYear: undefined, sortOrder: 0 }]);
+        setPhotoSearch('');
+        setPhotoPage(Math.floor(imageItems.length / PAGE_SIZE) + 1);
+        setImageItems([...imageItems, { uid: Date.now().toString(), imageUrl: '', linkUrl: '', title: '', sortOrder: 0 }]);
     };
 
-    const removeImageItem = (index: number) => {
-        const newItems = [...imageItems];
-        newItems.splice(index, 1);
-        setImageItems(newItems);
-    };
-
-    const updateImageItem = (index: number, field: keyof ImageItem, value: string) => {
-        const newItems = [...imageItems];
-        newItems[index] = { ...newItems[index], [field]: value };
-        if (field === 'imageUrl') delete newItems[index].imageSizes;
-        if (field === 'medalUrl') delete newItems[index].medalSizes;
-        setImageItems(newItems);
+    const updateImageItem = (uid: string, patch: Partial<ImageItem>) => {
+        setImageItems(items => items.map(item => {
+            if (item.uid !== uid) return item;
+            const next = { ...item, ...patch };
+            if ('imageUrl' in patch && !patch.imageSizes) delete next.imageSizes;
+            if ('medalUrl' in patch && !patch.medalSizes) delete next.medalSizes;
+            return next;
+        }));
     };
 
     const uploadEditorImages = async (files: File[], callback: (urls: string[]) => void) => {
@@ -246,34 +295,32 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
         if (failures.length) message.error(failures.join('；'));
     };
 
-    const getUploadProps = (index: number, field: 'imageUrl' | 'medalUrl' = 'imageUrl'): UploadProps => ({
+    const getUploadProps = (uid: string, field: 'imageUrl' | 'medalUrl' = 'imageUrl'): UploadProps => ({
         name: 'file',
         action: '/api/file/upload',
         data: { uploadType: 'site_photo' },
         accept: '.jpg,.jpeg,.png',
         showUploadList: false,
+        disabled: loading || uploading.includes(uid + field),
         beforeUpload: (file) => {
             if (!/\.(png|jpe?g)$/i.test(file.name) || file.size > 20 * 1024 * 1024) {
                 message.error('请选择 20 MB 以内的 JPG 或 PNG 照片');
                 return Upload.LIST_IGNORE;
             }
+            setUploading(keys => [...keys, uid + field]);
             return true;
         },
-        onChange: (info) => {
-            if (info.file.status === 'done') {
-                const photo = info.file.response?.code === 200 && uploadedPhoto(info.file.response.data);
+        onChange: ({ file }) => {
+            if (file.status === 'uploading') return;
+            setUploading(keys => keys.filter(key => key !== uid + field));
+            if (file.status === 'done') {
+                const photo = file.response?.code === 200 && uploadedPhoto(file.response.data);
                 if (photo) {
-                    const uid = imageItems[index].uid;
                     const sizeField = field === 'imageUrl' ? 'imageSizes' : 'medalSizes';
-                    setImageItems(items => items.map(item => item.uid === uid
-                        ? { ...item, [field]: photo.url, [sizeField]: photo.sizes } : item));
-                    message.success('图片上传成功');
-                } else {
-                    message.error(info.file.response?.msg || '照片上传失败');
-                }
-            } else if (info.file.status === 'error') {
-                message.error('上传失败');
-            }
+                    updateImageItem(uid, { [field]: photo.url, [sizeField]: photo.sizes });
+                    message.success('照片已上传，发布修改后生效');
+                } else message.error(file.response?.msg || '照片上传失败');
+            } else if (file.status === 'error') message.error('上传失败');
         }
     });
 
@@ -288,32 +335,19 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
     };
 
     // Association Member Action Handlers
-    const handleMemberTermChange = async (term: string) => {
-        setSelectedMemberTerm(term);
-        setLoading(true);
-        try {
-            const res = await axios.get(`/api/association-member/list?term=${encodeURIComponent(term)}`);
-            if (res.data.code === 200) {
-                setMemberList(res.data.data || []);
-            }
-        } catch (e) {
-            message.error('加载该届成员列表失败');
-        } finally {
-            setLoading(false);
-        }
-    };
+    const handleMemberTermChange = (term: string) => fetchMemberTermsAndList(term);
 
     const handleDeleteMember = async (memberId: number) => {
         try {
             const res = await axios.post(`/api/association-member/delete/${memberId}`);
             if (res.data.code === 200) {
                 message.success('删除成功');
-                fetchMemberTermsAndList();
+                fetchMemberTermsAndList(selectedMemberTerm);
             } else {
                 message.error(res.data.msg || '删除失败');
             }
-        } catch (e) {
-            message.error('删除请求异常');
+        } catch (error) {
+            message.error(describeRequestError(error, '删除请求异常'));
         }
     };
 
@@ -332,7 +366,7 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
         setIsMemberModalOpen(true);
     };
 
-    const openEditMemberModal = (record: any) => {
+    const openEditMemberModal = (record: Member) => {
         setEditingMember(record);
         
         const standardTerms = Array.from(new Set([currentAcademicTerm(), ...memberTerms]));
@@ -357,12 +391,11 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
         setIsMemberModalOpen(true);
     };
 
-    const getMemberAvatarUploadProps = () => ({
+    const getMemberAvatarUploadProps = (): UploadProps => ({
         name: 'file',
         action: '/api/file/upload',
-        data: { uploaderId: user?.userId },
         showUploadList: false,
-        beforeUpload: (file: any) => {
+        beforeUpload: (file) => {
             const isLt5M = file.size / 1024 / 1024 < 5;
             if (!isLt5M) {
                 message.error('图片大小不能超过 5MB!');
@@ -370,7 +403,7 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
             }
             return true;
         },
-        onChange: (info: any) => {
+        onChange: (info) => {
             if (info.file.status === 'done') {
                 if (info.file.response && info.file.response.code === 200) {
                     const fileId = info.file.response.data;
@@ -396,12 +429,12 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
             const res = await axios.post(`/api/association-member/swap/${id1}/${id2}`);
             if (res.data.code === 200) {
                 message.success('移动成功');
-                fetchMemberTermsAndList();
+                await fetchMemberTermsAndList(selectedMemberTerm);
             } else {
                 message.error(res.data.msg || '移动失败');
             }
-        } catch (e) {
-            message.error('移动排序请求异常');
+        } catch (error) {
+            message.error(describeRequestError(error, '移动排序请求异常'));
         } finally {
             setLoading(false);
         }
@@ -423,7 +456,8 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
             const role = memberRoles.find(role => role.value === values.roleKey);
             if (!role) return;
 
-            const data: any = {
+            const data = {
+                memberId: editingMember?.memberId,
                 term,
                 department: role.organization,
                 position: role.title,
@@ -439,7 +473,6 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
             };
 
             if (editingMember) {
-                data.memberId = editingMember.memberId;
                 const res = await axios.post('/api/association-member/update', data);
                 if (res.data.code === 200) {
                     message.success('修改成功');
@@ -514,7 +547,6 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
                     });
                 }
                 setIsBatchImportModalOpen(false);
-                setSelectedMemberTerm(term);
                 fetchMemberTermsAndList(term);
             } else {
                 message.error(res.data.msg || '批量导入失败');
@@ -554,13 +586,14 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
             title={categoryTitles[category]}
             extra={
                 !isMemberMode && (
-                    <Button type="primary" icon={<SaveOutlined />} onClick={handleSave} loading={loading}>
+                    <Button type="primary" icon={<SaveOutlined />} onClick={handleSave} loading={loading}
+                        disabled={!loaded || Boolean(conflict) || uploading.length > 0}>
                         发布修改
                     </Button>
                 )
             }
         >
-            <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 10 }}>
+            {!isListMode && !isConfigMode && <div className={styles.actions}>
                 {!isListMode && !isConfigMode && !isMemberMode && (
                     <Button icon={<UserAddOutlined />} onClick={() => setIsUserModalOpen(true)}>添加用户名片</Button>
                 )}
@@ -575,9 +608,16 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
                         </Button>
                     </Space>
                 )}
-            </div>
+            </div>}
 
-            {isMemberMode ? (
+            {conflict && <Alert type="warning" showIcon title={conflict} className={styles.notice}
+                action={<Popconfirm title="重新加载会放弃未发布的修改，继续吗？" onConfirm={() => setReload(n => n + 1)}>
+                    <Button size="small">重新加载</Button>
+                </Popconfirm>} />}
+            {loadError ? <Alert showIcon type="error" title={loadError}
+                action={<Button onClick={() => setReload(n => n + 1)}>重试</Button>} />
+                : !isMemberMode && !loaded ? <div className={styles.loader}><Spin /></div>
+                : isMemberMode ? (
                 <div>
                     <Alert style={{ marginBottom: 20 }} type="info" showIcon title="学生身份认证与校队资格分开管理" description="普通参赛者可以注册和报名校赛。确认校队资格时，请选择 ACM 校队的队长或队员职务、设置任期并绑定本人站内账号；仅学生身份已认证且在任期内的绑定账号可以进入内部交流区。联盟负责人、自填职务和未绑定账号的展示资料不会自动授予校队资格。解绑、移出名单或任期结束后，内部交流权限随即收回。" />
                     <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
@@ -614,7 +654,8 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
                         ]} />
                         <Text type="secondary">结束日期次日起自动显示“前”职务，历史记录保留。</Text>
                     </Space>
-                    <Table
+                    <Table<Member>
+                        scroll={{ x: 1080 }}
                         dataSource={filteredMemberList}
                         rowKey="memberId"
                         loading={loading}
@@ -905,122 +946,102 @@ const IntroManagement: React.FC<{ initialCategory?: IntroCategory }> = ({ initia
                     </Form>
                 </div>
             ) : isListMode ? (
-                <div style={{ maxWidth: 800, margin: '0 auto' }}>
-                    <div style={{ marginBottom: 16, color: '#666' }}>
-                        <Text type="secondary">
-                            {category === 'showcase_bg'
-                                ? '推荐上传清晰的校队或校赛横向原片，尽量把人物放在画面中部。'
-                                : '可分别上传赛场照片和奖牌照片。没有合适的现场照时，只上传奖牌即可。'
-                            }
-                            支持 20 MB 以内的 JPG 和 PNG，最多 2500 万像素。长边保留至 3840 像素，自动适配不同屏幕。
-                        </Text>
+                <div className={styles.photos}>
+                    <div className={styles.toolbar}>
+                        <Input.Search className={styles.search}
+                            allowClear disabled={uploading.length > 0}
+                            value={photoSearch}
+                            onChange={e => { setPhotoSearch(e.target.value); setPhotoPage(1); }}
+                            placeholder={category === 'honors' ? '搜索赛事、队伍或队员' : '搜索轮播标题'}
+                        />
+                        <Text type="secondary">共 {visiblePhotos.length} 条</Text>
+                        <Space wrap className={styles.photoActions}>
+                            {category === 'honors' && <Button href="/admin/results-import" icon={<UploadOutlined />}>成绩导入</Button>}
+                            <Button disabled={loading || uploading.length > 0} onClick={addImageItem} icon={<PlusOutlined />}>
+                                {category === 'honors' ? '添加荣誉项' : '添加轮播项'}
+                            </Button>
+                        </Space>
                     </div>
-                    
-                    <List
-                        dataSource={imageItems}
-                        rowKey="uid"
-                        renderItem={(item, index) => (
-                            <List.Item>
-                                <Card style={{ width: '100%', background: '#f9f9f9' }} bodyStyle={{ padding: 16 }}>
-                                    <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
-                                        <div style={{ width: 240, flexShrink: 0 }}>
-                                            <div style={{ height: 120, background: '#eee', borderRadius: 4, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 8, border: '1px solid #d9d9d9' }}>
-                                                {item.imageUrl ? (
-                                                    <img src={item.imageUrl} alt="图片预览" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                                                ) : (
-                                                    <PictureOutlined style={{ fontSize: 32, color: '#ccc' }} />
-                                                )}
-                                            </div>
-                                            <Upload {...getUploadProps(index)}>
-                                                <Button icon={<UploadOutlined />} block>{category === 'honors' ? '上传现场照' : '上传图片'}</Button>
+                    <Text type="secondary">
+                        {category === 'honors' ? '赛场照与奖牌照可单独上传。' : '建议使用横向原片，人物居中。'}
+                        支持 JPG、PNG，单张不超过 20 MB 和 2500 万像素。
+                    </Text>
+                    {!visiblePhotos.length && <div className={styles.loader}>{photoSearch ? '未找到匹配的记录' : '暂无记录'}</div>}
+                    {visiblePhotos.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map(item => {
+                        const protectedResult = category === 'honors' && isCompetition(item);
+                        const busyPhoto = uploading.includes(item.uid + 'imageUrl');
+                        const busyMedal = uploading.includes(item.uid + 'medalUrl');
+                        return (
+                            <section key={item.uid} className={styles.photoRow}>
+                                <div className={styles.thumbnail}>
+                                    {item.imageUrl ?
+                                        <Image src={item.imageSizes?.[0]?.url || item.imageUrl} alt={item.title || '图片预览'}
+                                            preview={{ src: item.imageUrl }} height={104} style={{ objectFit: 'contain' }}/>
+                                        : <PictureOutlined className={styles.placeholder} />}
+                                </div>
+                                <div className={styles.fields}>
+                                    {protectedResult ? <div>
+                                        <Text strong>{item.title || item.event}</Text>
+                                        <div className={styles.details}>
+                                            {[item.date, item.team, item.members?.join('、')].filter(Boolean).join(' · ')}
+                                        </div>
+                                    </div> : (
+                                        <Input aria-label="标题" disabled={busyPhoto || busyMedal} placeholder={category === 'showcase_bg' ? '后台备注' : '荣誉名称'}
+                                            value={item.title} onChange={e => updateImageItem(item.uid, { title: e.target.value })} />
+                                    )}
+                                    <div className={styles.inline}>
+                                        <Upload {...getUploadProps(item.uid)}>
+                                            <Button icon={<UploadOutlined />} loading={busyPhoto}>
+                                                {category === 'honors' ? (item.imageUrl ? '更换现场照' : '上传现场照') : '上传图片'}
+                                            </Button>
+                                        </Upload>
+                                        {category === 'honors' && <>
+                                            {item.medalUrl && <Image src={item.medalSizes?.[0]?.url || item.medalUrl} alt="奖牌预览"
+                                                preview={{ src: item.medalUrl }} width={32} height={32} style={{ objectFit: 'contain' }}/>}
+                                            <Upload {...getUploadProps(item.uid, 'medalUrl')}>
+                                                <Button icon={<UploadOutlined />} loading={busyMedal}>{item.medalUrl ? '更换奖牌' : '上传奖牌'}</Button>
                                             </Upload>
-                                            {category === 'honors' && (
-                                                <Space style={{ marginTop: 8 }}>
-                                                    {item.medalUrl && <img src={item.medalUrl} alt="奖牌预览" style={{ width: 42, height: 54, objectFit: 'contain' }} />}
-                                                    <Upload {...getUploadProps(index, 'medalUrl')}>
-                                                        <Button icon={<UploadOutlined />}>{item.medalUrl ? '更换奖牌' : '上传奖牌'}</Button>
-                                                    </Upload>
-                                                    {item.medalUrl && <Button type="text" aria-label="移除奖牌照片" icon={<DeleteOutlined />} onClick={() => updateImageItem(index, 'medalUrl', '')} />}
-                                                </Space>
-                                            )}
-                                        </div>
-
-                                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                                            <Input 
-                                                prefix={<PictureOutlined style={{color:'#bfbfbf'}}/>}
-                                                placeholder="图片地址 (上传后自动生成)" 
-                                                value={item.imageUrl} 
-                                                onChange={e => updateImageItem(index, 'imageUrl', e.target.value)} 
-                                            />
-                                            <Input 
-                                                placeholder={category === 'showcase_bg' ? "标题/备注 (仅用于后台区分)" : "荣誉名称 (将显示在图片下方)"}
-                                                value={item.title} 
-                                                onChange={e => updateImageItem(index, 'title', e.target.value)} 
-                                            />
-                                            {category === 'honors' && (
-                                                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                                                    <Select
-                                                        allowClear
-                                                        placeholder="绑定学年 (可选，如 2025-2026)"
-                                                        value={item.academicYear ?? undefined}
-                                                        onChange={(val: string | undefined) => {
-                                                            const newItems = [...imageItems];
-                                                            newItems[index] = { ...newItems[index], academicYear: val };
-                                                            setImageItems(newItems);
-                                                        }}
-                                                        style={{ flex: 1, minWidth: 200 }}
-                                                        options={[
-                                                            { value: '2025-2026', label: '2025-2026学年' },
-                                                            { value: '2024-2025', label: '2024-2025学年' },
-                                                            { value: '2023-2024', label: '2023-2024学年' },
-                                                            { value: '2022-2023', label: '2022-2023学年' },
-                                                            { value: '2021-2022', label: '2021-2022学年' },
-                                                        ]}
-                                                    />
-                                                    <InputNumber
-                                                        min={0}
-                                                        placeholder="排序权重"
-                                                        value={item.sortOrder ?? 0}
-                                                        onChange={(val) => {
-                                                            const newItems = [...imageItems];
-                                                            newItems[index] = { ...newItems[index], sortOrder: val ?? 0 };
-                                                            setImageItems(newItems);
-                                                        }}
-                                                        style={{ width: 110 }}
-                                                        addonBefore="排序"
-                                                    />
-                                                </div>
-                                            )}
-                                            {category === 'showcase_bg' && (
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                                    <span style={{ fontSize: 13, color: '#595959', flexShrink: 0 }}>前台文字与图标颜色：</span>
-                                                    <Select
-                                                        value={item.theme || 'dark'}
-                                                        onChange={val => updateImageItem(index, 'theme', val)}
-                                                        style={{ width: '100%' }}
-                                                        options={[
-                                                            { label: '白色文字/图标（适合深色/彩色背景）', value: 'dark' },
-                                                            { label: '黑色文字/图标（适合纯白/浅色背景）', value: 'light' }
-                                                        ]}
-                                                    />
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%' }}>
-                                            <Tooltip title="删除该项">
-                                                <Button danger type="text" icon={<DeleteOutlined />} onClick={() => removeImageItem(index)} />
-                                            </Tooltip>
-                                        </div>
+                                            {item.medalUrl && <Button type="text" disabled={busyMedal} aria-label="移除奖牌照片"
+                                                icon={<DeleteOutlined />} onClick={() => updateImageItem(item.uid, { medalUrl: '' })} />}
+                                            {!protectedResult && <Select
+                                                className={styles.term} allowClear aria-label="学年" placeholder="选择学年"
+                                                value={item.academicYear ?? undefined}
+                                                onChange={academicYear => updateImageItem(item.uid, { academicYear })}
+                                                options={Array.from({ length: 12 }, (_, i) => {
+                                                    const first = currentYear - i;
+                                                    const value = `${first}-${first + 1}`;
+                                                    return { value, label: value + '学年' };
+                                                })}
+                                            />}
+                                            <label className={styles.order}>排序
+                                                <InputNumber min={0} size="small" value={item.sortOrder ?? 0}
+                                                    onChange={val => updateImageItem(item.uid, { sortOrder: val ?? 0 })}/>
+                                            </label>
+                                        </>}
+                                        {category === 'showcase_bg' && <Select
+                                            aria-label="文字与图标颜色" value={item.theme || 'dark'}
+                                            onChange={theme => updateImageItem(item.uid, { theme })}
+                                            options={[
+                                                { label: '深色背景 · 白色文字', value: 'dark' },
+                                                { label: '浅色背景 · 黑色文字', value: 'light' },
+                                            ]}
+                                        />}
+                                        {!protectedResult && <Popconfirm title="移除该项？发布修改后生效。" onConfirm={() =>
+                                            setImageItems(items => items.filter(row => row.uid !== item.uid))}>
+                                            <Button disabled={busyPhoto || busyMedal} danger type="text" icon={<DeleteOutlined />}>移除</Button>
+                                        </Popconfirm>}
                                     </div>
-                                </Card>
-                            </List.Item>
-                        )}
-                    />
-                    
-                    <Button type="dashed" block style={{ height: 50, marginTop: 16 }} onClick={addImageItem} icon={<PlusOutlined />}>
-                        {category === 'showcase_bg' ? '添加轮播项' : '添加荣誉项'}
-                    </Button>
+                                    <Input prefix={<PictureOutlined className={styles.placeholderIcon}/>}
+                                        aria-label="图片地址" placeholder="上传照片或填写图片地址"
+                                        value={item.imageUrl} disabled={busyPhoto}
+                                        allowClear onChange={e => updateImageItem(item.uid, { imageUrl: e.target.value })} />
+                                </div>
+                            </section>
+                        );
+                    })}
+                    <Pagination size="small" className={styles.pagination} simple
+                        hideOnSinglePage pageSize={PAGE_SIZE} current={currentPage} total={visiblePhotos.length}
+                        disabled={uploading.length > 0} showSizeChanger={false} onChange={setPhotoPage}/>
                 </div>
             ) : (
                 <MdEditor ref={editorRef} modelValue={content} onChange={setContent} onUploadImg={uploadEditorImages} style={{ height: 'calc(100vh - 320px)' }} />

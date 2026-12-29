@@ -1,0 +1,13 @@
+.honors { container-type: inline-size; }
+.honors :global(.honor-card .ant-card-body) { min-width: 0; width: 100%; }
+.honors :global(.honor-card .ant-tag) { white-space: normal; overflow-wrap: anywhere; }
+.honors :global(.honor-card p) { color: #52677a; }
+@container (max-width: 740px) {
+  .honors :global(.honor-grid) { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .honors :global(.honor-card .ant-card-body) { gap: 12px; padding: 16px; }
+  .honors :global(.honor-icon) { width: 42px; height: 42px; border-radius: 12px; font-size: 22px; }
+  .honors :global(.honor-card h3) { font-size: 16px; }
+}
+@container (max-width: 360px) {
+  .honors :global(.honor-icon) { display: none; }
+}

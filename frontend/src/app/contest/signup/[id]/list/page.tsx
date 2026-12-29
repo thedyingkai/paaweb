@@ -52,6 +52,7 @@ interface PublicSignup {
 }
 
 interface EventInfo {
+  eventId: number;
   signupMode?: string;
   name?: string;
   type?: string;
@@ -74,10 +75,14 @@ export default function SignupPublicListPage() {
   const [total, setTotal] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
 
+  const currentEvent = String(eventInfo?.eventId) === id ? eventInfo : null;
+  const privateRoster = currentEvent?.signupMode === 'squad';
+
   useEffect(() => {
     const controller = new AbortController();
     axios.get(`/api/event/detail/${id}`, { signal: controller.signal }).then(res => {
       if (res.data.code !== 200 || !res.data.data) throw new Error('赛事信息加载失败');
+      if (controller.signal.aborted) return;
       setEventInfo(res.data.data);
       setEventError('');
     }).catch(() => {
@@ -87,6 +92,7 @@ export default function SignupPublicListPage() {
   }, [id, reloadKey]);
 
   useEffect(() => {
+    if (!currentEvent || privateRoster) return;
     const controller = new AbortController();
     // Loading and stale-response handling stay with the request that owns them.
     const fetchSignups = async () => {
@@ -97,6 +103,7 @@ export default function SignupPublicListPage() {
           signal: controller.signal,
           params: { eventId: id, current, size: pageSize, keyword: searchKeyword, teamType: teamType === 'all' ? undefined : teamType },
         });
+        if (controller.signal.aborted) return;
         if (res.data.code !== 200) throw new Error('名单加载失败');
         setList((res.data.data?.records || []).map((record: PublicSignup, index: number) => ({
           ...record,
@@ -115,7 +122,7 @@ export default function SignupPublicListPage() {
     };
     void fetchSignups();
     return () => controller.abort();
-  }, [id, teamType, searchKeyword, current, pageSize, reloadKey]);
+  }, [id, teamType, searchKeyword, current, pageSize, currentEvent, privateRoster]);
 
   const isTeam = Number(eventInfo?.isTeam) === 1;
   const unit = isTeam ? '队' : '人';
@@ -130,13 +137,16 @@ export default function SignupPublicListPage() {
   const search = () => {
     setCurrent(1);
     setSearchKeyword(keyword.trim());
-    setReloadKey(value => value + 1);
   };
 
   return (
     <ActivityLayout>
       <section className={`activity-content ${styles.page}`}>
         <Button className={styles.backButton} type="text" icon={<ArrowLeftOutlined />} onClick={() => router.push(`/contest/signup/${id}`)}>返回比赛详情</Button>
+        {eventError ? <Alert type="error" showIcon title={eventError}
+          action={<Button onClick={() => setReloadKey(value => value + 1)}>重试</Button>} /> :
+          !currentEvent ? <Skeleton active /> : privateRoster ?
+          <Alert type="info" showIcon title="校队报名名单不对外公示" description="请返回赛事详情查看本人的报名状态。" /> :
         <div className={styles.panel}>
           <header className={styles.hero}>
             <div className={styles.heading}>
@@ -152,7 +162,7 @@ export default function SignupPublicListPage() {
           </header>
 
           <div className={styles.body}>
-            {(eventError || listError) && <Alert className={styles.error} type="error" showIcon title={eventError || listError} />}
+            {listError && <Alert className={styles.error} type="error" showIcon title={listError} />}
             <div className={styles.listHeading}>
               <div><h2><TeamOutlined /> 参赛名单</h2><p>可按组别筛选，或搜索{isTeam ? '队伍名称' : '姓名'}</p></div>
               {eventInfo && <Tag className={styles.formatTag} color={isTeam ? 'purple' : 'blue'}>{isTeam ? '团队赛' : '个人赛'}</Tag>}
@@ -211,7 +221,7 @@ export default function SignupPublicListPage() {
             />
             <div className={styles.footerNote}><CheckCircleOutlined /> 名单以审核通过的报名信息为准{filtered && '，当前显示筛选后的结果'}。</div>
           </div>
-        </div>
+        </div>}
       </section>
     </ActivityLayout>
   );

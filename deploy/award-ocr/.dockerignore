@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!requirements.txt
+!server.py
+!recognize.py
+!model.py
+!test_ocr.py
+!glyphs.py

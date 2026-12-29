@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Empty,
+  Grid,
   Modal,
   Select,
   Skeleton,
@@ -32,32 +33,11 @@ import { readStoredUser } from '@/utils/auth';
 import request from '@/utils/request';
 import SiteHeader from '../components/SiteHeader';
 import PageLoader from '../components/PageLoader';
-import { competitionFamilies, competitionScore, type CompetitionPoint, type ScoreBand } from '@/lib/competition-points';
+import { competitionFamilies, competitionScore, ratingExtras, type ScoreBand } from '@/lib/competition-points';
+import type { LeaderboardItem, Term } from '@/types/rating';
 import styles from './rank-points.module.css';
 
 const { Title, Paragraph, Text } = Typography;
-
-interface LeaderboardItem {
-  rank: number;
-  userId: number;
-  nickname: string;
-  realName?: string;
-  avatar?: string | null;
-  bio?: string;
-  role?: string;
-  ratingAll: number;
-  ratingContest: number;
-  ratingCertificate: number;
-  ratingPractice: number;
-  competitionDetails?: CompetitionPoint[];
-}
-
-interface Term {
-  termId: number;
-  termName: string;
-  startTime: string;
-  endTime: string | null;
-}
 
 const roleMap: Record<string, string> = {
   supper_admin: '超级管理员',
@@ -71,6 +51,7 @@ const normalizeAvatar = (url?: string | null) => url?.replace('/file/preview/', 
 
 const RankPageClient = () => {
   const router = useRouter();
+  const compact = Grid.useBreakpoint().md === false;
   const [data, setData] = useState<LeaderboardItem[]>([]);
   const [terms, setTerms] = useState<Term[]>([]);
   const [activeTermId, setActiveTermId] = useState<number | null>(null);
@@ -175,43 +156,48 @@ const RankPageClient = () => {
 
   const scoreLink = (row: LeaderboardItem, family?: string) => {
     const value = family ? competitionScore(row.competitionDetails, family) : row.ratingAll;
-    const label = family || '总积分';
+    const label = family || '总分';
     return <button type="button" className={styles.points}
-      aria-label={row.nickname + '的' + label + '明细，' + value + '分'}
+      aria-label={(row.nickname || '未命名用户') + '的' + label + '明细，' + value + '分'}
       onClick={() => setDetail({ row, family })}>
       {family ? value : <strong className="score-main">{value}</strong>}
     </button>;
   };
   const visibleLines = detail?.row.competitionDetails?.filter(line => !detail.family || line.family === detail.family) ?? [];
   const detailSum = detail?.family ? competitionScore(visibleLines, detail.family) : detail?.row.ratingAll;
+  const extras = detail && !detail.family ? ratingExtras(detail.row) : null;
   const columns: ColumnsType<LeaderboardItem> = [
     {
       title: '排名',
       dataIndex: 'rank',
+      responsive: ['md'],
       width: 86,
       align: 'center',
       render: (rank: number) => renderRank(rank)
     },
     {
       title: '用户',
-      width: 280,
+      className: styles.personCell,
+      width: compact ? 136 : 260,
+      fixed: compact ? 'left' : undefined,
       render: (_, record) => (
-        <button className="rank-user" type="button" onClick={() => router.push(`/profile/${record.userId}`)}>
-          <Avatar src={normalizeAvatar(record.avatar)} icon={<UserOutlined />} size={42} />
-          <span>
+        <button className={`rank-user ${styles.user}`} type="button" onClick={() => router.push(`/profile/${record.userId}`)}>
+          {compact ? <b className={styles.position}>#{record.rank}</b>
+            : <Avatar src={normalizeAvatar(record.avatar)} icon={<UserOutlined />} size={42} />}
+          <span className={styles.identity}>
             <strong>
               {record.nickname || '未命名用户'}
-              {record.rank <= 3 && <FireOutlined />}
+              {!compact && record.rank <= 3 && <FireOutlined />}
             </strong>
-            <em>{record.realName || '未实名'} {renderRole(record.role)}</em>
+            <em>{record.realName || '未实名'} {!compact && renderRole(record.role)}</em>
           </span>
         </button>
       )
     },
     {
-      title: <Tooltip title="点击总分查看各场得分和刷题分">总积分</Tooltip>,
+      title: <Tooltip title="点击总分查看各场得分和刷题分">总分</Tooltip>,
       dataIndex: 'ratingAll',
-      width: 112,
+      width: compact ? 84 : 112,
       align: 'center',
       sorter: (a, b) => a.ratingAll - b.ratingAll,
       defaultSortOrder: 'descend',
@@ -220,19 +206,20 @@ const RankPageClient = () => {
     ...competitionFamilies.map(family => ({
       title: family,
       key: family,
-      width: 100,
+      width: compact ? 78 : 100,
       align: 'center' as const,
       render: (_: unknown, row: LeaderboardItem) => scoreLink(row, family)
     })),
     {
       title: '刷题',
       dataIndex: 'ratingPractice',
-      width: 92,
+      width: compact ? 74 : 92,
       align: 'center',
       render: (value: number) => value
     },
     {
       title: '简介',
+      responsive: ['lg'],
       dataIndex: 'bio',
       ellipsis: true,
       render: (value?: string) => value || <Text type="secondary">-</Text>
@@ -256,18 +243,18 @@ const RankPageClient = () => {
             <Select
               aria-label="积分统计范围"
               value={selectedTerm}
-              onChange={value => setSelectedTerm(value)}
+              onChange={value => { setDetail(null); setSelectedTerm(value); }}
               loading={termsLoading}
               options={[{ value: 'current', label: '当前积分' }, ...terms.map(term => ({
                 value: term.termId,
                 label: `${term.termName}${term.termId === activeTermId ? ' · 进行中' : ''}`
               }))]}
-              style={{ width: 250 }}
+              style={{ width: 'min(250px, 72vw)' }}
             />
           </Space>
         </div>
 
-        {termsError ? (
+        {termsError && (
           <Alert
             type="warning"
             showIcon
@@ -275,32 +262,31 @@ const RankPageClient = () => {
             action={<Button size="small" onClick={() => setTermsRetry(value => value + 1)}>重试学期列表</Button>}
             style={{ width: 'min(1120px, 100%)', margin: '0 auto 24px' }}
           />
-        ) : (
-          <details className="rank-formula" style={{ width: 'min(1120px, 100%)', margin: '0 auto 24px', padding: '0 10px', lineHeight: 1.9 }}>
-            <summary style={{cursor:'pointer'}}>个人积分怎么算？</summary>
-            <div>个人积分为各场比赛、核验奖项与刷题的累计得分。点赛事分看单场明细，点总积分看全部。普通线上训练赛成绩、优胜奖和打星打铁不加分。</div>
-            {bands.length > 0 && <div className={styles.schedule}>
-              <table aria-label="各赛事奖项分值">
-                <thead><tr><th>赛事</th><th>组别或阶段</th><th>金 / 一等</th><th>银 / 二等</th><th>铜 / 三等</th></tr></thead>
-                <tbody>{bands.map(band => <tr key={band.family + band.stage}>
-                  <td>{band.family}</td><td>{band.stage}</td><td>{band.first}</td><td>{band.second}</td><td>{band.third}</td>
-                </tr>)}</tbody>
-              </table>
-            </div>}
-            <div>刷题分 = 50 × √累计有效题数，四舍五入。只算本人绑定账号通过的题，同题、镜像题去重，队友共享题不计。</div>
-            <div>排除洛谷入门档和明确标为入门、基础语法的题。缺少难度时用同题资料和标签核对，其余有效题每题计 1 道。</div>
-          </details>
         )}
+        <details className="rank-formula" style={{ width: 'min(1120px, 100%)', margin: '0 auto 24px', padding: '0 10px', lineHeight: 1.9 }}>
+          <summary style={{cursor:'pointer'}}>个人积分怎么算？</summary>
+          <div>个人积分累计比赛排名分、已核验的奖项分和刷题分。选择学期可查看截至该学期末的累计得分。点击赛事分看单场明细，点击总分看全部。普通线上训练赛、优胜奖和打星打铁不加分。</div>
+          {bands.length > 0 && <div className={styles.schedule}>
+            <table aria-label="各赛事奖项分值">
+              <thead><tr><th>赛事</th><th>组别或阶段</th><th>金 / 一等</th><th>银 / 二等</th><th>铜 / 三等</th></tr></thead>
+              <tbody>{bands.map(band => <tr key={band.family + band.stage}>
+                <td>{band.family}</td><td>{band.stage}</td><td>{band.first}</td><td>{band.second}</td><td>{band.third}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>}
+          <div>刷题分 = 50 × √累计有效题数，四舍五入。只算本人绑定账号通过的题，同题、镜像题去重，队友共享题不计。</div>
+          <div>排除洛谷入门档和明确标为入门、基础语法的题。缺少难度时用同题资料和标签核对，其余有效题每题计 1 道。</div>
+        </details>
 
         {myRankInfo && (
           <Card className="bits-card my-rank-card" variant="borderless" style={{ width: 'min(1120px, 100%)', margin: '0 auto 24px' }}>
             <div className={styles.mine}>
-              <button className="rank-user rank-user-large" type="button" onClick={() => router.push(`/profile/${myRankInfo.userId}`)}>
+              <button className={`rank-user rank-user-large ${styles.user}`} type="button" onClick={() => router.push(`/profile/${myRankInfo.userId}`)}>
                 <Avatar src={normalizeAvatar(myRankInfo.avatar)} icon={<UserOutlined />} size={54} />
-                <span><strong>我的排名 #{myRankInfo.rank}</strong><em>{myRankInfo.nickname}</em></span>
+                <span className={styles.identity}><strong>我的排名 #{myRankInfo.rank}</strong><em>{myRankInfo.nickname}</em></span>
               </button>
               <div className={styles.stats}>
-                <Statistic title="总积分" value={myRankInfo.ratingAll} prefix={<RiseOutlined />} formatter={() => scoreLink(myRankInfo)} />
+                <Statistic title="总分" value={myRankInfo.ratingAll} prefix={<RiseOutlined />} formatter={() => scoreLink(myRankInfo)} />
                 {competitionFamilies.map(family => <Statistic key={family} title={family}
                   value={competitionScore(myRankInfo.competitionDetails, family)} formatter={() => scoreLink(myRankInfo, family)} />)}
                 <Statistic title="刷题" value={myRankInfo.ratingPractice} />
@@ -309,7 +295,7 @@ const RankPageClient = () => {
           </Card>
         )}
 
-        <Card className="bits-card rank-table-card" variant="borderless" style={{ width: 'min(1120px, 100%)', margin: '0 auto' }}>
+        <Card className={`bits-card rank-table-card ${styles.table}`} variant="borderless" style={{ width: 'min(1120px, 100%)', margin: '0 auto' }}>
           {boardError ? (
             <Alert type="error" showIcon title="积分排行榜加载失败，请重试。" action={<Button onClick={() => setBoardRetry(value => value + 1)}>重新加载排行榜</Button>} />
           ) : <Skeleton loading={loading} active paragraph={{ rows: 8 }}>
@@ -317,26 +303,29 @@ const RankPageClient = () => {
               columns={columns}
               dataSource={data}
               rowKey="userId"
-              pagination={{ pageSize: 50, showSizeChanger: false }}
-              scroll={{ x: 990 }}
+              size={compact ? 'small' : 'middle'}
+              pagination={{ pageSize: 50, showSizeChanger: false, responsive: true, hideOnSinglePage: true }}
+              scroll={{ x: compact ? 528 : 990 }}
               locale={{ emptyText: <Empty description={selectedTerm === 'current' ? '暂无积分排名记录' : '该学期暂无积分排名记录'} /> }}
               rowClassName={record => Number(record.userId) === Number(currentUserId) ? 'is-my-rank' : ''}
             />
           </Skeleton>}
         </Card>
         <Modal open={!!detail} footer={null} width={560} onCancel={() => setDetail(null)}
-          title={detail && <div className={styles.title}>{detail.row.nickname} 的{detail.family || '总积分'}明细</div>}>
+          title={detail && <div className={styles.title}>{detail.row.nickname || '未命名用户'} 的{detail.family || '总分'}明细</div>}>
           {detail && <>
             <div className={styles.summary}>
               <span>{selectedTerm === 'current' ? '当前积分' : terms.find(t => t.termId === selectedTerm)?.termName}</span>
               <strong>{detailSum} 分</strong>
             </div>
+            {!!extras?.other && <p className={styles.note}>总分另含其他赛事及证书 {extras.other} 分，已列入下方明细。</p>}
             <ul className={styles.lines}>
               {!detail.family && <li><div>刷题</div><strong>{detail.row.ratingPractice} 分</strong></li>}
+              {!!extras?.unitemized && <li><div>未提供分项的历史积分</div><strong>{extras.unitemized} 分</strong></li>}
               {visibleLines.map((line, index) => <li key={index}>
                 <div>
                   <div className={styles.event}>{line.event || line.family}</div>
-                  <div className={styles.result}>{[line.date, line.stage, line.result].filter(Boolean).join('　')}</div>
+                  <div className={styles.result}>{[line.date, !detail.family && line.family, line.stage, line.result].filter(Boolean).join(' · ')}</div>
                 </div>
                 <strong>{line.points} 分</strong>
               </li>)}

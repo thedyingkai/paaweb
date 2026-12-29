@@ -212,6 +212,11 @@ public class LoginInterceptor implements HandlerInterceptor {
                 return true;
             }
 
+            if (isPathOrChild(uri, "/admin/results-import")) {
+                if (SecurityUtils.hasPermission(user, "manage_sys")) return true;
+                return sendJsonError(response, 403, "需要系统管理权限才能导入比赛成绩");
+            }
+
             if (uri.startsWith("/admin/data-panel")) {
                 if (SecurityUtils.hasPermission(user, "manage_user")) return true;
                 return sendJsonError(response, 403, "权限不足，无法查看用户数据");

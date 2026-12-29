@@ -10,9 +10,11 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.cwnupaa.backend.controller.SchoolSignupAdminController;
 import com.cwnupaa.backend.entity.SignupPersonal;
 import com.cwnupaa.backend.entity.SignupTeam;
+import com.cwnupaa.backend.service.EventSignupPolicy;
 import org.apache.ibatis.session.SqlSession;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -74,6 +76,23 @@ class SignupTypeFilterTests {
     @AfterEach
     void closeSession() {
         if (session != null) session.close();
+    }
+
+    @Test
+    void nowcoderUidConflictsAreScopedToOtherActiveEntrantsInTheSameEvent() {
+        var policy = new EventSignupPolicy(personal, teams);
+        var signup = personal.selectById(1L);
+        signup.setContestAccount(" 123456 ");
+        personal.updateById(signup);
+        assertThat(policy.nowcoderUidTaken(1L, 1L, "123456")).isFalse();
+        assertThat(policy.nowcoderUidTaken(2L, 2L, "123456")).isFalse();
+        assertThat(policy.nowcoderUidTaken(1L, 2L, "123456")).isTrue();
+        signup.setStatus("pending");
+        personal.updateById(signup);
+        assertThat(policy.nowcoderUidTaken(1L, 2L, "123456")).isTrue();
+        signup.setStatus("cancelled");
+        personal.updateById(signup);
+        assertThat(policy.nowcoderUidTaken(1L, 2L, "123456")).isFalse();
     }
 
     @ParameterizedTest

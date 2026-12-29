@@ -1,0 +1,22 @@
+.analysis { grid-template-columns: minmax(0, 1fr); }
+.analysis > * { min-width: 0; }
+.analysis :global(.panel-title-row) { flex-wrap: wrap; }
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: #536e85;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.summary strong { color: #165ba4; font-size: 20px; }
+.calendar { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.calendar :global(.heatmap-title) { position: sticky; left: 0; width: fit-content; }
+@media (max-width: 580px) {
+  .analysis :global(.panel-title-row) { gap: 10px; margin-bottom: 12px; }
+  .analysis :global(.profile-rating-header .ant-segmented) { width: 100%; }
+  .analysis :global(.profile-rating-header .ant-segmented-item) { flex: 1 0 auto; }
+  .analysis :global(.profile-rating-header .ant-segmented-item-label) { padding-inline: 4px; line-height: 34px; }
+}

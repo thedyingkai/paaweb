@@ -2,6 +2,7 @@ package com.cwnupaa.backend.service;
 
 import com.cwnupaa.backend.utils.BestiRecordPolicy;
 import com.cwnupaa.backend.vo.CompetitionPoint;
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -31,11 +32,12 @@ public final class CompetitionPoints {
     public static final List<Band> RULES = List.of(FINAL,REGIONAL,INVITE,NATIONAL_B,PROVINCIAL_B,INDIVIDUAL);
     private static final Pattern GROUP_B = Pattern.compile("(?<![A-Z])B组|大学B类|本科B类|GROUPB(?![A-Z])");
 
-    private static String normalize(String text) {
-        return Objects.toString(text,"").replaceAll("[\\s　]+","").toUpperCase(Locale.ROOT).replace('Ｂ','B');
+    static String normalize(String text) {
+        return Normalizer.normalize(Objects.toString(text,""), Normalizer.Form.NFKC)
+                .replaceAll("[\\s\\p{Z}]+","").toUpperCase(Locale.ROOT);
     }
     static String family(String declared, String title) {
-        if (BestiRecordPolicy.isXcpc(declared)) return XCPC;
+        if (XCPC.equals(declared) || BestiRecordPolicy.isXcpc(declared)) return XCPC;
         if (LANQIAO.equals(declared) || GPLT.equals(declared)) return declared;
         if (declared != null && !declared.isBlank()) return OTHER;
         String name=normalize(title);
@@ -60,7 +62,10 @@ public final class CompetitionPoints {
             if ("provincial".equals(stage)) return PROVINCIAL_B;
             if ("national".equals(stage)) return NATIONAL_B;
             if (name.contains("省赛") || name.contains("省级")) return PROVINCIAL_B;
-            if (name.contains("国赛") || name.contains("全国") || name.contains("总决赛")) return NATIONAL_B;
+            // The official competition name on provincial certificates also contains “全国”.
+            String stageText=name.replace("全国软件和信息技术专业人才大赛","")
+                    .replace("全国大学生软件和信息技术大赛","");
+            if (stageText.contains("国赛") || stageText.contains("全国") || stageText.contains("总决赛")) return NATIONAL_B;
         }
         if (GPLT.equals(family) && "国家级".equals(level) && ("个人奖".equals(division)
                 || (division.isBlank() && name.contains("个人") && !name.contains("团体奖")))) return INDIVIDUAL;
@@ -71,7 +76,7 @@ public final class CompetitionPoints {
                                   boolean starred, String project, int fallback) {
         String family=family(declared,title);
         String name=normalize(title)+" "+normalize(project);
-        Band rule=band(family,stage,Objects.toString(division,""),level,name);
+        Band rule=band(family,stage,normalize(division),level,name);
         String result=Objects.toString(grade,"");
         if (XCPC.equals(family)) {
             if (medal!=null && !medal.isBlank()) result=medal;

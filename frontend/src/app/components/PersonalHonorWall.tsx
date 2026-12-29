@@ -3,11 +3,13 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Checkbox, ConfigProvider, Empty, Modal, Skeleton, Space, Tag, Typography, message } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import { ArrowDownOutlined, ArrowUpOutlined, CalendarOutlined, SettingOutlined, TrophyOutlined } from '@ant-design/icons';
+import { ArrowDownOutlined, ArrowUpOutlined, CalendarOutlined, SettingOutlined, StarOutlined, TrophyOutlined } from '@ant-design/icons';
 import Link from 'next/link';
 import { contestStageLabels } from '@/lib/besti-members';
+import { contestResultLabel, isHonorableMention } from '@/lib/awardCounts';
 import { teamError } from '@/lib/besti';
 import request from '@/utils/request';
+import styles from './MemberRecordSummary.module.css';
 
 type Award = {
   id: number | string; title: string; result: string; family?: string; contest_stage?: string;
@@ -17,25 +19,28 @@ type Certificate = { id: string; name: string; levelName?: string; levelType?: s
 type Preferences = { customized: boolean; selectedKeys: string[] };
 type Showcase = { records: Award[]; certificates: Certificate[]; preferences: Preferences };
 type Entry = { key: string; title: string; date?: string; award?: Award; certificate?: Certificate };
+const hasPreferences = (value?: Preferences) => typeof value?.customized === 'boolean' && Array.isArray(value.selectedKeys);
+const awardName = (r: Award) => contestResultLabel(r.contest_award || r.result, r.is_starred);
 const awardColor = (award?: string) => {
-  if (award?.includes('金') || award?.includes('一等') || award?.includes('特等')) return '#b88200';
-  if (award?.includes('银') || award?.includes('二等')) return '#63758c';
-  if (award?.includes('铜') || award?.includes('三等')) return '#b8741a';
-  return '#1677ff';
+  if (award?.includes('金') || award?.includes('一等') || award?.includes('特等')) return '#8b6200';
+  if (award?.includes('银') || award?.includes('二等')) return '#53677e';
+  if (award?.includes('铜') || award?.includes('三等')) return '#975718';
+  return '#1264c3';
 };
 
 function HonorCard({ entry }: { entry: Entry }) {
   const r = entry.award;
   const c = entry.certificate;
   const color = r?.is_starred ? '#d48806' : awardColor(r?.contest_award || r?.result || c?.rankType);
+  const stage = r?.contest_stage && contestStageLabels[r.contest_stage];
   return <Card className="honor-card" variant="borderless" data-honor-key={entry.key}>
-    <div className="honor-icon" style={{ color, background: `${color}18` }}><TrophyOutlined /></div>
+    <div className="honor-icon" style={{ color, background: `${color}18` }}>{r?.is_starred ? <StarOutlined /> : <TrophyOutlined />}</div>
     <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
       <Space wrap size={[4, 4]}>
         {r ? <>
           {r.family && <Tag>{r.family}</Tag>}
-          {r.contest_stage && r.family !== '蓝桥杯' && <Tag>{contestStageLabels[r.contest_stage] || r.contest_stage}</Tag>}
-          {r.is_starred ? <Tag color="orange">打星{r.contest_award ? ` · 等效${r.contest_award}` : ''}</Tag> : <Tag color={color}>{r.contest_award || r.result}</Tag>}
+          {stage && r.family !== '蓝桥杯' && <Tag>{stage}</Tag>}
+          <Tag color={r.is_starred ? 'orange' : color}>{awardName(r)}</Tag>
         </> : <><Tag color="blue">{c?.levelType || '证书荣誉'}</Tag><Tag color={color}>{c?.rankType || '获奖'}</Tag></>}
       </Space>
       <h3>{entry.title}</h3>
@@ -61,12 +66,13 @@ export default function PersonalHonorWall({ userId, isOwnProfile }: { userId: st
   const [saveError, setSaveError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError(''); setData(null); setOpen(false);
     request.get<{ code: number; data: Showcase; msg?: string }>('/certificate/honor-wall/showcase', {
       params: { userId }, signal: controller.signal, timeout: 15000,
     }).then(({ data: response }) => {
-      if (response.code !== 200 || !Array.isArray(response.data?.records)) throw new Error(response.msg || '荣誉墙加载失败');
-      if (!controller.signal.aborted) setData(response.data);
+      if (response.code !== 200 || !Array.isArray(response.data?.records) || !Array.isArray(response.data.certificates)
+        || !hasPreferences(response.data.preferences)) throw new Error(response.msg || '荣誉墙加载失败');
+      const records = response.data.records.filter(r => !isHonorableMention(r.contest_award || r.result));
+      if (!controller.signal.aborted) setData({ ...response.data, records });
     }).catch(e => { if (!controller.signal.aborted) setError(teamError(e)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -97,14 +103,14 @@ export default function PersonalHonorWall({ userId, isOwnProfile }: { userId: st
       const response = draftDefault
         ? await request.delete('/certificate/honor-wall/showcase')
         : await request.put('/certificate/honor-wall/showcase', { selectedKeys: draftKeys });
-      if (response.data.code !== 200) throw new Error(response.data.msg || '保存失败');
+      if (response.data.code !== 200 || !hasPreferences(response.data.data)) throw new Error(response.data.msg || '保存失败');
       setData(previous => previous && ({ ...previous, preferences: response.data.data }));
       setOpen(false); message.success('荣誉墙展示设置已保存');
     } catch (e) { setSaveError(teamError(e)); }
     finally { setSaving(false); }
   };
 
-  return <ConfigProvider locale={zhCN}><div className="profile-records" data-record-section="honors">
+  return <ConfigProvider locale={zhCN}><div className={`profile-records ${styles.honors}`} data-record-section="honors">
     <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
       <Space wrap>
         {data && <>
@@ -118,13 +124,15 @@ export default function PersonalHonorWall({ userId, isOwnProfile }: { userId: st
         <Link href="/history-awards">认领历史战绩</Link><Link href="/team-space">维护我的档案</Link>
       </Space>}
     </div>
-    {error && <Alert type="warning" showIcon title={error} action={<Button size="small" onClick={() => setRetry(value => value + 1)}>重试</Button>} />}
+    {error && <Alert type="warning" showIcon title={error} action={<Button size="small" onClick={() => {
+      setLoading(true); setError(''); setRetry(value => value + 1);
+    }}>重试</Button>} />}
     <Skeleton loading={loading} active paragraph={{ rows: 4 }}>
       {!error && !visible.length && <Empty description={entries.length ? '暂未展示荣誉' : '暂无荣誉记录'} />}
       <div className="honor-grid">{visible.map(entry => <HonorCard key={entry.key} entry={entry} />)}</div>
     </Skeleton>
     <Modal title="管理荣誉墙展示" open={open} width={820} onCancel={() => !saving && setOpen(false)}
-      closable={!saving} maskClosable={!saving} footer={<Space wrap>
+      closable={!saving} mask={{ closable: !saving }} footer={<Space wrap>
         <Button disabled={saving} onClick={() => { setDraftKeys(entries.map(entry => entry.key)); setDraftDefault(true); }}>恢复默认</Button>
         <Button disabled={saving} onClick={() => setOpen(false)}>取消</Button>
         <Button type="primary" loading={saving} onClick={save}>保存展示设置</Button>
@@ -146,7 +154,9 @@ export default function PersonalHonorWall({ userId, isOwnProfile }: { userId: st
               setDraftKeys(e.target.checked ? [...draftKeys, entry.key] : draftKeys.filter(key => key !== entry.key)); setDraftDefault(false);
             }} style={{ flex: '1 1 320px' }}>
               <Typography.Text strong>{index >= 0 ? `${index + 1}. ` : ''}{entry.title}</Typography.Text>
-              <div style={{ marginTop: 5, color: '#7a8795' }}>{entry.date} · {entry.award?.is_starred ? '打星 · ' : ''}{entry.award?.contest_award || entry.award?.result || entry.certificate?.levelName || entry.certificate?.rankType}</div>
+              <div style={{ marginTop: 5, color: '#52677a' }}>
+                {[entry.date, entry.award ? awardName(entry.award) : entry.certificate?.levelName || entry.certificate?.rankType].filter(Boolean).join(' · ')}
+              </div>
             </Checkbox>
             <Space size={4}>
               <Button size="small" icon={<ArrowUpOutlined />} aria-label={`上移 ${entry.title}`} disabled={saving || index <= 0} onClick={() => move(entry.key, -1)}>上移</Button>

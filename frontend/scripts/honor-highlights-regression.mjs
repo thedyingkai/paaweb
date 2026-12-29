@@ -1,6 +1,17 @@
-// Run with npx tsx scripts/honor-highlights-regression.mjs
+// Run with node scripts/honor-highlights-regression.mjs
 import assert from 'node:assert/strict';
-import { honorHighlights, honorEventName } from '../src/lib/honor-highlights.ts';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+
+function load(name) {
+  const api = {};
+  const code = ts.transpileModule(readFileSync(new URL('../src/lib/' + name + '.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  new Function('require', 'exports', code)(load, api);
+  return api;
+}
+const { honorHighlights, honorEventName } = load('honor-highlights');
 
 const result = (uid, date, award, officialRank, totalOfficialTeams) =>
   ({ uid, date, award, officialRank, totalOfficialTeams, official: true });

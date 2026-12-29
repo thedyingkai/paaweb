@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Empty, Input, InputNumber, Modal, Select, Spin, Tag } from "antd";
 import { teamApi, teamError } from "@/lib/besti";
 import { stationOrder } from "./stationOrder";
+import styles from "./SelectionPanel.module.css";
 
 type Member = {
   id: number | null;
@@ -39,7 +40,7 @@ type Board = {
   stations: { id: number; label: string; seats: number | null }[];
 };
 const date = (value: string) => value.slice(0,16).replace("T"," ");
-const ready = (r: Score) => r.members.every((m) => m.id != null);
+const ready = (r: Score) => r.members.length === 3 && new Set(r.members.map(m => m.id).filter(id => id != null)).size === 3;
 const time = (value: FormDataEntryValue | null) => String(value) + ":00";
 
 export default function SelectionPanel({ season, manager, query, mine, me, refreshToken }: {
@@ -91,8 +92,8 @@ export default function SelectionPanel({ season, manager, query, mine, me, refre
   const seats = board.stations.find(s => s.id === station)?.seats;
   const rows = stationOrder(requested, seats).filter(({r}) => (!mine || r.members.some(m=>m.id===me)) &&
     [r.name,...r.members.map(m=>m.name)].some(name=>name.toLowerCase().includes(query)));
-  return <section className="tp-selection" aria-label="邀请赛选站积分">
-    <div className="tp-help">
+  return <section className={`tp-selection ${styles.panel}`} aria-label="邀请赛选站积分">
+    <div className={`tp-help ${styles.filters}`}>
       <Select aria-label="计分批次" value={batch} onChange={n=>{
         setBoard(undefined); setBatch(n); setStation(0); setDetail(undefined);
       }} options={[{value:0,label:"实时试算"},...board.batches.map(b=>({value:b.id,label:b.label}))]} />
@@ -100,18 +101,22 @@ export default function SelectionPanel({ season, manager, query, mine, me, refre
         options={[{value:0,label:"全部队伍"},...board.stations.map(s=>({value:s.id,label:s.label}))]} />
       {!!station && <span>{seats == null ? "名额待定" : "可用名额 " + seats}{!current?.frozen && " · 试算"}</span>}
       {manager && <Button onClick={()=>{setError(""); setEditing(true);}}>公布计分批次</Button>}
-      {current && <span>计分截止 {date(current.cutoff)}　复核截止 {date(current.reviewEnd)}（北京时间）{current.frozen?" · 已封存":""}</span>}
+      {current && <div className={styles.dates}>
+        <span>计分截止 {date(current.cutoff)}</span>
+        <span>复核截止 {date(current.reviewEnd)}</span>
+        <span>北京时间{current.frozen?" · 已封存":""}</span>
+      </div>}
     </div>
     <p className="tp-help">三人个人分之和 ＋ 寒假出勤 ＋ 有效 VP ＋ 首场保护分。点队名查看明细。
       {station ? "同分依次比基础、奖项、刷题分，仍相同则公开抽签。" : "选择赛站可看该站申报顺位。"}
     </p>
-    {rows.length ? <div className="tp-scroll" tabIndex={0}>
+    {rows.length ? <div className="tp-scroll" tabIndex={0} role="region" aria-label="队伍选站积分明细">
       <table>
         <thead><tr><th className="tp-pin">队伍</th><th>顺位</th><th>选站积分</th><th>基础分</th>
           <th>刷题</th><th>奖项</th><th>比赛</th><th>寒假出勤</th><th>有效 VP</th><th>首场保护</th></tr></thead>
         <tbody>{rows.map(({r,rank,tied,pick})=><tr key={r.id} className={r.members.some(m=>m.id===me)?"tp-self":""}>
           <th scope="row" className="tp-pin">
-            <button className="tp-detail-link" onClick={()=>setDetail(r.id)}>{r.name}</button>
+            <button type="button" className="tp-detail-link" onClick={()=>setDetail(r.id)}>{r.name}</button>
             {r.members.some(m=>m.pending) && <small>{current?.frozen?"未核项未计分":"有待核项"}</small>}
           </th>
           <td>{!ready(r)?"阵容待核":!r.eligible?"出勤不足":tied?"并列 "+rank:rank}
@@ -127,14 +132,23 @@ export default function SelectionPanel({ season, manager, query, mine, me, refre
       </table>
     </div> : <Empty className="tp-empty" image={Empty.PRESENTED_IMAGE_SIMPLE}
       description={board.rows.length?"没有符合条件的队伍":"本赛季尚无邀请赛队伍"} />}
-    <Modal title={active?.name} open={!!active} footer={null} onCancel={()=>setDetail(undefined)} width={620}>
-      {active && <div className="tp-breakdown">
+    <Modal title={<span className={styles.title}>{active?.name}</span>} open={!!active} footer={null} onCancel={()=>setDetail(undefined)} width={620}>
+      {active && <div className={`tp-breakdown ${styles.breakdown}`}>
+        {ready(active) && <div className={styles.total}>
+          <span>基础分 <b>{active.base}</b></span>
+          <span>首场保护 <b>{active.protection}</b></span>
+          <span>选站积分 <b>{active.total}</b></span>
+        </div>}
         {active.members.map((m,i)=><div key={i}>
-          <strong>{m.name||"空位"}</strong>
-          {!m.id ? <Tag>阵容待核</Tag> : <>
-            <span>个人 {m.practice+m.award+m.contest} 分</span>
-            {m.pending && <Tag color="orange">{current?.frozen?"未核项未计分":"账号或奖项待核"}</Tag>}
-            <p>刷题 {m.practice}　奖项 {m.award}　比赛 {m.contest}</p>
+          <div className={styles.member}>
+            <strong>{m.name||"空位"}</strong>
+            {m.id == null ? <Tag>阵容待核</Tag> : <>
+              <span>个人 {m.practice+m.award+m.contest} 分</span>
+              {m.pending && <Tag color="orange">{current?.frozen?"未核项未计分":"账号或奖项待核"}</Tag>}
+            </>}
+          </div>
+          {m.id != null && <>
+            <p className={styles.parts}><span>刷题 {m.practice}</span><span>奖项 {m.award}</span><span>比赛 {m.contest}</span></p>
             <p>寒假实到 {m.winter}/6 场，计 {m.winter*50} 分{m.makeup>0?" · 补训 "+m.makeup+" 场":""}
               {m.winter+m.makeup<4?" · 未满 4 场":""}
               {manager && !current?.frozen && <Button type="link" size="small" onClick={()=>{
@@ -142,7 +156,7 @@ export default function SelectionPanel({ season, manager, query, mine, me, refre
               }}>核定补训</Button>}</p>
           </>}
         </div>)}
-        <p>有效 VP {active.sessions} 场，计 {active.vp} 分。下一站累计需 {3+active.played} 场，已批准折抵 {Math.min(active.played,active.offsets)} 场。</p>
+        <p>寒假出勤共 {active.winter} 分，有效 VP {active.sessions} 场，计 {active.vp} 分。下一站累计需 {3+active.played} 场，已批准折抵 {Math.min(active.played,active.offsets)} 场。</p>
         <p>{!ready(active)?"三名队员需全部关联账号。":active.protection
           ? `首场保护 ${active.protection} 分。首次参加邀请赛的队员每人 1000 分，曾参赛的队员每人 500 分。本队本赛季首次实际出赛后清零。`
           : "本赛季已实际参加邀请赛，首场保护分已清零。"}</p>

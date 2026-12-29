@@ -156,6 +156,19 @@
 .tp-event a {
   font-weight: 600;
 }
+.tp-event > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tp-signup-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.tp-signup-link a {
+  white-space: nowrap;
+}
 .tp-scroll {
   overflow: auto;
   max-height: 65vh;
@@ -434,6 +447,15 @@
   .tp-event {
     gap: 4px;
     padding: 10px 12px;
+  }
+  .tp-event > div {
+    width: 100%;
+  }
+  .tp-signup-link {
+    justify-content: space-between;
+  }
+  .tp-signup-link a {
+    padding-block: 6px;
   }
   .tp table {
     font-size: 13px;

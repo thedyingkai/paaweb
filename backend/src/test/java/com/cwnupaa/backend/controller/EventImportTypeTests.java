@@ -22,26 +22,26 @@ class EventImportTypeTests {
     void officialGirlsAreConvertedAndOtherTeamsKeepTheirType() {
         Event xcpc = event("XCPC");
         List<Users> girls = List.of(member(2), member(2));
-        assertThat(controller.resolveImportedSignupType(xcpc, "official", girls)).isEqualTo("girl");
-        assertThat(controller.resolveImportedSignupType(xcpc, null, List.of(member(2)))).isEqualTo("girl");
-        assertThat(controller.resolveImportedSignupType(xcpc, "official", List.of(member(2), member(1)))).isEqualTo("official");
-        assertThat(controller.resolveImportedSignupType(xcpc, "official", List.of(member(null)))).isEqualTo("official");
-        assertThat(controller.resolveImportedSignupType(xcpc, "star", girls)).isEqualTo("star");
-        assertThatThrownBy(() -> controller.resolveImportedSignupType(xcpc, "girl", List.of(member(1))))
+        assertThat(controller.resolveSignupType(xcpc, "official", girls)).isEqualTo("girl");
+        assertThat(controller.resolveSignupType(xcpc, null, List.of(member(2)))).isEqualTo("girl");
+        assertThat(controller.resolveSignupType(xcpc, "official", List.of(member(2), member(1)))).isEqualTo("official");
+        assertThat(controller.resolveSignupType(xcpc, "official", List.of(member(null)))).isEqualTo("official");
+        assertThat(controller.resolveSignupType(xcpc, "star", girls)).isEqualTo("star");
+        assertThatThrownBy(() -> controller.resolveSignupType(xcpc, "girl", List.of(member(1))))
                 .isInstanceOf(IllegalArgumentException.class);
     }
     @Test
     void contestGroupsAreRequiredAndPreservedForGirls() {
         for (String group : List.of("星芒初绽", "长风破浪", "凌霄问鼎")) {
-            assertThat(controller.resolveImportedSignupType(event("GPLT"), group, List.of(member(2)))).isEqualTo(group);
+            assertThat(controller.resolveSignupType(event("GPLT"), group, List.of(member(2)))).isEqualTo(group);
         }
         for (String group : List.of("C/C++程序设计", "Python程序设计", "Java软件开发")) {
-            assertThat(controller.resolveImportedSignupType(event("LANQIAO"), group, List.of(member(2)))).isEqualTo(group);
+            assertThat(controller.resolveSignupType(event("LANQIAO"), group, List.of(member(2)))).isEqualTo(group);
         }
         for (String type : List.of("GPLT", "LANQIAO")) {
-            assertThatThrownBy(() -> controller.resolveImportedSignupType(event(type), null, List.of(member(2))))
+            assertThatThrownBy(() -> controller.resolveSignupType(event(type), null, List.of(member(2))))
                     .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> controller.resolveImportedSignupType(event(type), "official", List.of(member(2))))
+            assertThatThrownBy(() -> controller.resolveSignupType(event(type), "official", List.of(member(2))))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }

@@ -33,12 +33,11 @@ export default function CompetitionListClient() {
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('all');
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
 
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setEventError(false); setWindowError(false); setBoardError(false);
     const fetchData = async (path: string) => {
       const { data } = await axios.get(path, { signal: controller.signal, timeout: 15000 });
       if (data.code !== 200 || !Array.isArray(data.data)) throw new Error('Invalid response');
@@ -46,9 +45,12 @@ export default function CompetitionListClient() {
     };
     void Promise.allSettled([fetchData('/api/event/list'), fetchData('/api/team-recruitment/windows'), fetchData('/api/leaderboard/archive')]).then(([contests, recruitment, archive]) => {
       if (controller.signal.aborted) return;
-      if (contests.status === 'fulfilled') setEvents(contests.value); else setEventError(true);
-      if (recruitment.status === 'fulfilled') setWindows(recruitment.value); else setWindowError(true);
-      if (archive.status === 'fulfilled') setBoards(archive.value); else setBoardError(true);
+      if (contests.status === 'fulfilled') setEvents(contests.value);
+      if (recruitment.status === 'fulfilled') setWindows(recruitment.value);
+      if (archive.status === 'fulfilled') setBoards(archive.value);
+      setEventError(contests.status === 'rejected');
+      setWindowError(recruitment.status === 'rejected');
+      setBoardError(archive.status === 'rejected');
       setLoading(false);
     });
     return () => controller.abort();
@@ -61,16 +63,15 @@ export default function CompetitionListClient() {
 
   return <ActivityLayout><section className={styles.page}>
     <header className={styles.heading}>
-      <div><h1>赛事</h1><p>比赛报名、参赛名单与成绩查询</p></div>
+      <h1>赛事</h1>
       <MoreActions items={[
-        { href: '/team-space', label: '我的参赛档案' },
         { href: '/honor', label: '校队荣誉墙' },
         { href: '/community', label: '校队交流区' },
       ]} />
     </header>
 
     <Skeleton loading={loading} active paragraph={{ rows: 5 }}>
-      {windowError && <Alert type="warning" showIcon message="校队选拔通知暂时未能加载" action={<Button href="/join-team">查看申请页</Button>} style={{ marginBottom: 16 }} />}
+      {windowError && <Alert type="warning" showIcon title="校队选拔通知暂时未能加载" action={<Button href="/join-team">查看申请页</Button>} style={{ marginBottom: 16 }} />}
       {recruitment.map(window => <aside key={window.id} className={styles.recruitment}>
         <div className={styles.noticeMain}>
           <div className={styles.noticeTitle}><TeamOutlined /><h2>{window.title}</h2><Tag color={windowState(window, now) === 'open' ? 'green' : 'blue'}>{windowLabels[windowState(window, now)]}</Tag></div>
@@ -83,11 +84,11 @@ export default function CompetitionListClient() {
           {filters.map(([key, label]) => <button key={key} type="button"
             aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
         </div>
-        <Input aria-label="搜索比赛" prefix={<SearchOutlined />} allowClear placeholder="搜索比赛名称" value={query} onChange={event => setQuery(event.target.value)} />
+        <Input aria-label="搜索比赛" prefix={<SearchOutlined />} allowClear placeholder="搜索赛事名称或类别" value={query} onChange={event => setQuery(event.target.value)} />
       </div>
       {(eventError || boardError) && <Alert type="warning" showIcon
-        message={eventError && boardError ? '比赛列表加载失败' : eventError ? '报名信息暂时无法加载' : '部分历史场次和成绩暂时无法加载'}
-        action={<Button onClick={() => setReload(value => value + 1)}>重新加载</Button>} />}
+        title={eventError && boardError ? '比赛列表加载失败' : eventError ? '报名信息暂时无法加载' : '部分历史场次和成绩暂时无法加载'}
+        action={<Button onClick={() => { setLoading(true); setReload(value => value + 1); }}>重新加载</Button>} />}
       <section className={styles.events} aria-label="比赛列表">
         {visible.map(({event, board, status}) => {
           const squad = event?.signupMode === 'squad', fixed = event?.signupMode === 'roster';
@@ -99,14 +100,18 @@ export default function CompetitionListClient() {
             <div className={styles.info}>
               <div className={styles.title}>
                 <span className={styles.status}>{status.text}</span>
-                <h2><a href={signup || result}>{event?.name || board?.title}</a></h2>
+                <h2>{event && board && status.key === 'ended'
+                  ? <Link href={signup}>{event.name}</Link>
+                  : event?.name || board?.title}</h2>
               </div>
               <div className={styles.meta}>
                 <time dateTime={event ? eventTime(event.eventStart).format() : board?.date}>{event ? schedule(event) : board?.date}</time>
                 {squad && <span>仅限现役校队成员</span>}
                 {event && <span>{event.isTeam ? '团队赛' : '个人赛'}</span>}
                 {board && !event && <span>{board.format.toUpperCase()} 赛制</span>}
-                <span>{board ? boardCount(board, !!event?.isTeam) : event && (fixed ? '名单 ' + (event.signupCount || 0) + ' 人' : eventSignupCount(event.signupCount, event.maxSignup))}</span>
+                <span>{board ? boardCount(board, !!event?.isTeam) : event && (fixed
+                  ? '名单 ' + (event.signupCount || 0) + ' 人'
+                  : eventSignupCount(event.signupCount, event.maxSignup, event.isTeam))}</span>
               </div>
               {event && !fixed && ['upcoming', 'registering'].includes(status.key) &&
                 <p className={styles.deadline}>报名时间（北京时间） {eventTime(event.signupStart).format('YYYY-MM-DD HH:mm')}
@@ -121,9 +126,11 @@ export default function CompetitionListClient() {
             </div>
           </article>;
         })}
-        {!visible.length && !eventError && !boardError && <Empty description={query || tab !== 'all' ? '没有符合条件的比赛' : '暂无已发布的比赛'} />}
+        {!visible.length && !(eventError && boardError) && <Empty description={query.trim() || tab !== 'all' ? '没有符合条件的比赛' : '暂无已发布的比赛'} />}
       </section>
-      <p className={styles.footnote}>其他比赛可在 <Link href="/team-space">个人参赛档案</Link> 中自愿登记。<Link href="/join-team">查看校队申请</Link></p>
+      <p className={styles.footnote}>其他比赛可在 <Link href="/team-space">个人参赛档案</Link> 中自愿登记。
+        {!windowError && !recruitment.length && <Link href="/join-team">查看校队申请</Link>}
+      </p>
     </Skeleton>
   </section></ActivityLayout>;
 }

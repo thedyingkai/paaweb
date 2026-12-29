@@ -16,7 +16,9 @@ public final class BestiRecordPolicy {
     public static final Set<String> AWARD_GRADES = Set.of("一等奖", "二等奖", "三等奖", "特等奖", "优秀奖");
     public static final Map<String, String> XCPC_AWARD_GRADES = Map.of("金牌", "一等奖", "银牌", "二等奖", "铜牌", "三等奖", "优胜奖", "优秀奖");
     // Keep the stored grade for validation. Only medals count for XCPC honors and points.
-    public static final String COUNTED_AWARD_SQL = "r.kind='award' AND COALESCE(r.contest_award,'') <> '优胜奖'";
+    public static final String COUNTED_AWARD_SQL = "r.kind='award' AND COALESCE(r.contest_award,'') <> '优胜奖' " +
+            "AND NOT (r.family IN ('ICPC','CCPC') AND COALESCE(r.contest_award,'')='' " +
+            "AND COALESCE(r.award_grade,'') IN ('优胜奖','优秀奖'))";
     public static boolean isXcpc(String family) { return "ICPC".equals(family) || "CCPC".equals(family); }
 
     /** The public result is the organizer's award. School recognition is a separate accounting field. */

@@ -12,13 +12,38 @@
 cd backend
 mvn.cmd -B -s settings.xml package -DskipTests
 cd ..
-docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261229-besti-r60 backend
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261229-besti-r60 frontend
+docker build --build-arg JRE_IMAGE=public.ecr.aws/docker/library/eclipse-temurin:21-jre-alpine -f backend/Dockerfile.prebuilt -t paaweb-school-backend:20261229-besti-r64 backend
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PUBLIC_SITE_URL=https://bestiacm.thedyingkai.cn -t paaweb-school-frontend:20261229-besti-r65 frontend
+docker build --platform linux/amd64 -t paaweb-award-ocr:20261229-v1 deploy/award-ocr
 ```
 
 `Dockerfile.prebuilt` 使用刚刚构建的 JAR。前端构建运行 Next.js 编译和 TypeScript 检查。官方镜像的 ECR 地址用于 Docker Hub 不可达的网络；可通过构建参数切换回 Docker Hub。
 
 构建时请核对镜像标签与本目录下的 `docker-compose.override.yml` 一致。同一批发布的前后端版本号可以不同。
+
+## 成绩导入（后端 r64，前端 r65）
+
+从 r64 升级时只需更新前端镜像和两处覆盖配置，重建前端并重载网关。会话核对和未读提醒在后台发现登录过期时，访客可以继续浏览公开页面。
+
+使用方法见 [校队成绩档案](../../docs/besti/README.md#导入新成绩)。系统管理员可从「内容发布 → 成绩导入」导入蓝桥杯、XCPC、天梯赛成绩。前后端、数据库脚本和网关须使用匹配的版本。
+
+已运行 r61 至 r63 的站点只需同步更新前后端镜像及根目录和 `deploy/school/` 下的覆盖配置，重建前后端后重载网关。无需重复迁移数据库或更新识别服务。此版支持粘贴成绩、多工作表、原始名单 ZIP、分开的 XCPCIO 数据文件和预览时按赛事补日期。
+
+从 r60 升级先备份数据库与配置，加载上面的三个镜像。同步根目录 `docker-compose.yml`、`SQL/` 下的初始化迁移文件、`deploy/award-ocr/` 和 `deploy/school/gateway.conf`，并将本目录的 `docker-compose.override.yml` 同步到部署根目录。对已运行的网关须原位更新挂载的配置文件。首次安装由 Compose 按顺序初始化，已有 r60 数据库只执行以下增量迁移。
+
+```bash
+docker compose config --quiet
+docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < SQL/migration_besti_result_import.sql
+docker compose up --no-build --pull never -d --no-deps award-ocr
+docker compose up --no-build --pull never -d --no-deps backend frontend
+docker compose exec -T gateway nginx -t
+docker compose exec -T gateway nginx -s reload
+docker compose ps
+```
+
+[离线识别服务](../award-ocr/README.md) 仅在独立内部网络接收后端发来的蓝桥杯扫描 PDF，不开放宿主机端口。服务不可用时，文字版名单、成绩表和 XCPCIO 赛站仍可正常导入。网关只对预览接口单独设置 33 MiB 请求上限和 720 秒读超时。请核对外层反向代理配置。
+
+检查时可重传已收录名单并停在预览，验证重复项不会被选中。回退时恢复旧网关配置和两份 Compose 配置，切回旧版前后端并重载网关。增量表和列保留，避免丢失已确认的记录。
 
 ## 个人主页与校队组队（r60）
 
